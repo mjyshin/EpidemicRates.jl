@@ -3,6 +3,7 @@
 #===================#
 
 ϵ_smooth(ϵ::Vector{<:Real}, n::Int) = n ≤ length(ϵ) ? ϵ[end-(n-1):end] : [fill(ϵ[1], n-length(ϵ)); ϵ]
+ϵ_smooth(ϵ::Real, n::Int) = ϵ_smooth([ϵ], n)
 
 
 #===================#

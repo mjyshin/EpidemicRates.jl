@@ -1,6 +1,9 @@
 module EpiRates
 
+using Distributions
+using KernelDensity
 using Parameters
+using Random
 using Statistics
 using Turing
 
@@ -15,14 +18,17 @@ export R̂
 export ϵ_model
 export ϵ_smooth
 
-include("data.jl")
-export descale
-export rescale
+include("proc.jl")
+
+include("kde.jl")
 
 include("mcmc.jl")
-export rate_mean
-export get_prior
-export get_sampler
+export sample_past
+export sample_current
+
+include("legacy.jl")
+export legacy_past
+export legacy_current
 
 include("stats.jl")
 

@@ -10,10 +10,10 @@
     T_trough::Real
     T::Real
     @assert 0 < T_peak < T_zero < T_trough < T
-    c1::Int=0; @assert c1 ∈ [-1, 0, 1]
-    c2::Int=0; @assert c2 ∈ [-1, 0, 1]
-    c3::Int=0; @assert c3 ∈ [-1, 0, 1]
-    c4::Int=0; @assert c4 ∈ [-1, 0, 1]
+    c1::Int=1; @assert c1 ∈ [-1, 0, 1]
+    c2::Int=1; @assert c2 ∈ [-1, 0, 1]
+    c3::Int=1; @assert c3 ∈ [-1, 0, 1]
+    c4::Int=1; @assert c4 ∈ [-1, 0, 1]
     ϵ1::Real=0; @assert ϵ1 ≥ 0
     ϵ2::Real=0; @assert ϵ2 ≥ 0
     ϵ3::Real=0; @assert ϵ3 ≥ 0
@@ -28,10 +28,10 @@ end
     ΔT2::Real; @assert ΔT2 > 0
     ΔT3::Real; @assert ΔT3 > 0
     ΔT4::Real; @assert ΔT4 > 0
-    c1::Int=0; @assert c1 ∈ [-1, 0, 1]
-    c2::Int=0; @assert c2 ∈ [-1, 0, 1]
-    c3::Int=0; @assert c3 ∈ [-1, 0, 1]
-    c4::Int=0; @assert c4 ∈ [-1, 0, 1]
+    c1::Int=1; @assert c1 ∈ [-1, 0, 1]
+    c2::Int=1; @assert c2 ∈ [-1, 0, 1]
+    c3::Int=1; @assert c3 ∈ [-1, 0, 1]
+    c4::Int=1; @assert c4 ∈ [-1, 0, 1]
     ϵ1::Real=0; @assert ϵ1 ≥ 0
     ϵ2::Real=0; @assert ϵ2 ≥ 0
     ϵ3::Real=0; @assert ϵ3 ≥ 0
@@ -44,7 +44,7 @@ end
 #= Conversions =#
 #===============#
 
-TimeParam(A_peak, A_trough, T_peak, T_zero, T_trough, T; c::Union{Int, Nothing}=nothing, ϵ::Union{Int, Nothing}=nothing, kwargs...) = begin
+TimeParam(A_peak, A_trough, T_peak, T_zero, T_trough, T; c::Union{Int, Nothing}=nothing, ϵ::Union{Real, Nothing}=nothing, kwargs...) = begin
     if !isnothing(c) kwargs = (kwargs..., c1=c, c2=c, c3=c, c4=c) end
     if !isnothing(ϵ) kwargs = (kwargs..., ϵ1=ϵ, ϵ2=ϵ, ϵ3=ϵ, ϵ4=ϵ) end
     TimeParam(A_peak=A_peak, A_trough=A_trough, T_peak=T_peak, T_zero=T_zero, T_trough=T_trough, T=T; kwargs...)
@@ -66,7 +66,7 @@ end
 TimeParam(θ::NamedTuple) = TimeParam(θ...)
 TimeParam(θ::Vector) = TimeParam((; (fieldnames(TimeParam) .=> θ)...))
 
-DeltaParam(A_peak, A_trough, ΔT1, ΔT2, ΔT3, ΔT4; c::Union{Int, Nothing}=nothing, ϵ::Union{Int, Nothing}=nothing, kwargs...) = begin
+DeltaParam(A_peak, A_trough, ΔT1, ΔT2, ΔT3, ΔT4; c::Union{Int, Nothing}=nothing, ϵ::Union{Real, Nothing}=nothing, kwargs...) = begin
     if !isnothing(c) kwargs = (kwargs..., c1=c, c2=c, c3=c, c4=c) end
     if !isnothing(ϵ) kwargs = (kwargs..., ϵ1=ϵ, ϵ2=ϵ, ϵ3=ϵ, ϵ4=ϵ) end
     DeltaParam(A_peak=A_peak, A_trough=A_trough, ΔT1=ΔT1, ΔT2=ΔT2, ΔT3=ΔT3, ΔT4=ΔT4; kwargs...)
