@@ -167,7 +167,8 @@ end
         PastWave(r, t; T = 65); rng = Xoshiro(41))).κ)
 
     s = summarystats(post)
-    @test s.name == collect(keys(post)) && s.q50 ≈ collect(values(m)) && isequal(s.rhat, collect(values(rh)))
+    @test s.name == collect(keys(post)) && s.q50 ≈ collect(values(m))
+    @test isequal(s.rhat, collect(values(rh)))
     @test keys(summarystats(post; quantiles = (0.1, 0.25))) ==
           (:name, :mean, :std, :q10, :q25, :ess, :rhat)
     @test post.stats.ndraws == 300 && post.stats.nchains == 2 && post.retcode isa Symbol
