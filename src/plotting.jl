@@ -13,20 +13,22 @@ function _bands(X, sig)
     return med, bands
 end
 
-# The rates of each draw at times `t`, including the residual conditioned on the wave's data.
-function _rates(post, t)
+# The rates of each draw at times `t`: the four-phase wave, plus the residual conditioned on the wave's data.
+function _rates(post, t, residual)
     R = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
+    residual || return R
     return R .+ _residual_paths(Random.default_rng(), post.model.residual, post, t)
 end
 
-# The times at which to draw the estimate: the observations for white noise, a fine grid otherwise.
-_estimate_times(::WhiteResidual, w, tend, _) = w.t[w.t .≤ tend]
-_estimate_times(::GPResidual, _, tend, npoints) = collect(range(0, tend; length = npoints))
+# The times at which to draw the estimate: a fine grid, or the observations for white noise.
+_estimate_times(r, w, tend, npoints, residual) =
+    residual && r isa WhiteResidual ? w.t[w.t .≤ tend] : collect(range(0, tend; length = npoints))
 
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
-# end a draw would otherwise contribute a rate of zero.
+# end a draw would otherwise contribute a rate of zero. `residual = false` draws the four-phase wave r(t; θ)
+# alone, without the residual f.
 @recipe function f(post::WavePosterior; sig = [0.5, 0.9], npoints = 200,
-        nextwave = _with_wave(post.model.prior, post))
+        nextwave = _with_wave(post.model.prior, post), residual = true)
     w = post.wave
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
@@ -51,11 +53,11 @@ _estimate_times(::GPResidual, _, tend, npoints) = collect(range(0, tend; length 
         w.t, w.rate_mean
     end
     tend = w isa PastWave ? w.T : w.tlast
-    tg = _estimate_times(post.model.residual, w, tend, npoints)
-    segments = [(tg, _rates(post, tg), 1, "Estimate")]
+    tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
+    segments = [(tg, _rates(post, tg, residual), 1, "Estimate")]
     if w isa CurrentWave
         h = range(0, max(0, median(vec(post[:T])) - w.tlast); length = npoints)
-        fc = predict(post, h; log_incidence_mean = 0, nextwave)
+        fc = predict(post, h; log_incidence_mean = 0, nextwave, residual)
         push!(segments, (fc.t, fc.rate, 2, "Forecast"))
     end
     for (tg, rates, color, name) in segments

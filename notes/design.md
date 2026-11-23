@@ -273,6 +273,7 @@ summary(bt)                                  # mean WIS per horizon, coverage be
 
 ## 8. Plotting (RecipesBase) ##
 plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data ± rate_std, Estimate; curr adds Forecast via predict's next waves
+plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
 plot(fc; target = :incidence)                 # forecast median and bands (RecipesBase)
 ```
 
@@ -423,6 +424,9 @@ l was tried and dropped: the factorisation per gradient step made a 27-day wave 
   deviation on past[1], past[2] and the current wave. Past waves are settled, so their real-time error should be
   ≈ 0. Until `EmpiricalRevision` exists, pass a full-length `rate_std` that is small before the last few weeks (a
   short end-aligned vector fills the past with its first value).
+- **The GP can absorb part of the wave.** With `plot(post; residual = false)`, COVID past[1]'s GP mean curve has a
+  shallower, later trough (A_trough ≈ 0.043 vs ≈ 0.055 in the data): its third phase (~10 days) is close to
+  l ≈ 7. If the backtest suffers, bound l, or put a prior on it, well below the phase durations.
 - **GP fits mix more slowly** (the residual can hide the trough): one COVID past wave at R-hat 1.017 with 4 × 1000
   draws; more draws or NUTS(0.9) clear it.
 

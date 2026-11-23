@@ -118,5 +118,9 @@ end
 
         series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)
         @test count(x -> get(x.plotattributes, :label, "") == "Estimate", series) == 1
+        smooth = RecipesBase.apply_recipe(Dict{Symbol, Any}(:residual => false), curr)
+        estimate = only(filter(x -> get(x.plotattributes, :label, "") == "Estimate", smooth))
+        tg, med = estimate.args
+        @test length(tg) == 200 && med ≈ [median([growth_rate(θ, s) for θ in θs]) for s in tg]
     end
 end
