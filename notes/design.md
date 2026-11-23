@@ -409,6 +409,23 @@ l was tried and dropped: the factorisation per gradient step made a 27-day wave 
 - On the data (2022-10-01): ψ refined to ϵ ≈ 0.0086, l ≈ 7.8 days; forecast peak 18 days after τ (90%: 7–34),
   against 24 (19–31) for the white model; the settled trend peaked about 14 days after τ.
 
+### 8.7 Open issues (2026-11-23)
+
+- **`Areas` with `GPResidual` traps chains.** Over 5 seeds × 4 chains on a synthetic wave: InflectionTimes + Areas
+  had 2 of 20 chains stuck at T_zero ≈ T (log density ~60 below the others) and 1401 divergences; Durations + Areas
+  1 of 20 and 315. The white residual and `Amplitudes` with either residual had none. A_trough = fall/((Δ3 + Δ4) G)
+  is a funnel as the end phases shrink, and the GP absorbs the misfit there. The starts are not the cause (none of
+  200 candidates was near the trap); chains drift in during warmup. `retcode` flags it as `:Divergent`. To do:
+  error on the combination until `Areas` is reparametrised (e.g. per-day log growth).
+- **`decomp.rate.std` is not the real-time error.** On the COVID data it is ≈ 0.0064 almost everywhere (the GP
+  smoother's posterior sd, correlated across days), comparable to or larger than ϵ. The likelihood then attributes
+  most deviations to it: the white Estimate keeps a share ϵ²/(ϵ² + rate_std²) ≈ 0.55, 0.15 and 0.02-0.11 of the
+  deviation on past[1], past[2] and the current wave. Past waves are settled, so their real-time error should be
+  ≈ 0. Until `EmpiricalRevision` exists, pass a full-length `rate_std` that is small before the last few weeks (a
+  short end-aligned vector fills the past with its first value).
+- **GP fits mix more slowly** (the residual can hide the trough): one COVID past wave at R-hat 1.017 with 4 × 1000
+  draws; more draws or NUTS(0.9) clear it.
+
 ## 9. Migration plan and tests
 
 0. **Freeze golden outputs before any rewrite:**
