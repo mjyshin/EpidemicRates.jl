@@ -29,6 +29,19 @@ const θ0 = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero =
     @test sprint(show, θ0) isa String
 end
 
+@testset "copy with replaced fields" begin
+    @test WaveParams(θ0) === θ0
+    θ = WaveParams(θ0; A_peak = 0.05, κ = 0)
+    @test (θ.A_peak, θ.A_trough, θ.Δ, θ.κ) == (0.05, 0.043, θ0.Δ, 0.0)
+    @test knots(WaveParams(θ0; T_zero = 42)) == (T_peak = 21.0, T_zero = 42.0, T_trough = 54.0, T = 65.0)
+    @test WaveParams(θ0; Δ1 = 25, Δ4 = 5).Δ == (25.0, 18.0, 15.0, 5.0)
+    @test WaveParams(θ0; Δ = (1, 2, 3, 4)).Δ == (1.0, 2.0, 3.0, 4.0)
+    @test_throws ArgumentError WaveParams(θ0; T_zero = 42, Δ1 = 25)
+    @test_throws ArgumentError WaveParams(θ0; nope = 1)
+    @test_throws DomainError WaveParams(θ0; T_zero = 60)
+    @test (@allocated WaveParams(θ0; T_zero = 42)) == 0
+end
+
 @testset "κ = 1 is the paper's model" begin
     for t in range(0, 65; length = 301)
         @test growthrate(θ0, t) ≈ paper_rate(t, 0.045, 0.043, 21, 39, 54, 65) atol = 1e-15

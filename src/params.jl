@@ -57,6 +57,43 @@ function WaveParams(; A_peak, A_trough, κ = 1.0, Δ = nothing, T_peak = nothing
     return WaveParams(A_peak, A_trough, Tuple(Δ), κ)
 end
 
+const _KNOTS = (:T_peak, :T_zero, :T_trough, :T)
+const _DURATIONS = (:Δ1, :Δ2, :Δ3, :Δ4)
+
+"""
+    WaveParams(θ::WaveParams; kwargs...)
+
+Copy `θ` with the given fields replaced. Accept `A_peak`, `A_trough` and `κ`, together with either knot
+times (`T_peak`, `T_zero`, `T_trough`, `T`) or durations (`Δ1`, …, `Δ4`, or `Δ`), not both. Replaced
+knots leave the other knots in place; replaced durations leave the other durations in place.
+
+# Examples
+
+```jldoctest
+julia> θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54, T = 65);
+
+julia> WaveParams(θ; T_zero = 42, κ = 0)
+WaveParams(A_peak = 0.045, A_trough = 0.043, T_peak = 21.0, T_zero = 42.0, T_trough = 54.0, T = 65.0, κ = 0.0)
+
+julia> knots(WaveParams(θ; Δ1 = 25))
+(T_peak = 25.0, T_zero = 43.0, T_trough = 58.0, T = 69.0)
+```
+"""
+function WaveParams(θ::WaveParams; A_peak = θ.A_peak, A_trough = θ.A_trough, κ = θ.κ, kwargs...)
+    names = keys(kwargs)
+    isempty(names) && return WaveParams(A_peak, A_trough, θ.Δ, κ)
+    if names == (:Δ,)
+        return WaveParams(A_peak, A_trough, Tuple(kwargs[:Δ]), κ)
+    elseif all(in(_KNOTS), names)
+        return WaveParams(; A_peak, A_trough, κ, merge(knots(θ), values(kwargs))...)
+    elseif all(in(_DURATIONS), names)
+        Δ = Tuple(merge(NamedTuple{_DURATIONS}(θ.Δ), values(kwargs)))
+        return WaveParams(A_peak, A_trough, Δ, κ)
+    end
+    throw(ArgumentError("replace knot times or durations, not both, from " *
+                        "$(join(map(repr, (_KNOTS..., _DURATIONS..., :Δ)), ", ")); got $names."))
+end
+
 Base.broadcastable(θ::WaveParams) = Ref(θ)
 
 """

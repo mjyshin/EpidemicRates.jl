@@ -19,9 +19,6 @@ end
 
 Base.length(post::WavePosterior) = length(post.draws)
 
-const _KNOTS = (:T_peak, :T_zero, :T_trough, :T)
-const _DURATIONS = (:Δ1, :Δ2, :Δ3, :Δ4)
-
 function Base.getindex(post::WavePosterior, name::Symbol)
     name === :ϵ && return copy(post.ϵ)
     name in (:A_peak, :A_trough, :κ) && return getproperty.(post.draws, name)
