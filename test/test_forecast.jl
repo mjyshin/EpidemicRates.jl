@@ -104,8 +104,10 @@ RecipesBase.is_key_supported(::Symbol) = true
     @test forecast[:seriescolor] == 2 && first(series[7].args[1]) == 30
     @test last(series[7].args[1]) ≈ median(vec(curr[:T]))
     ν = WaveParams(θtrue; A_peak = 0.03)
-    band(next) = RecipesBase.apply_recipe(Dict{Symbol, Any}(:nextwave => next), curr)[5]
-        .plotattributes[:fillrange]
+    function band(next)
+        series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:nextwave => next), curr)
+        return series[5].plotattributes[:fillrange]
+    end
     upper, lone = band(ν), band(nothing)
     @test last(upper) > 0 && last(lone) == 0         # the next wave lifts the band off zero
 
