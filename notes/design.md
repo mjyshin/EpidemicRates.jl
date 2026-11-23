@@ -216,8 +216,8 @@ bias(rev, :r, 0:30); std(rev, :logx, 0:30)
 rev = fit(EmpiricalRevision(; combine = :smoother), v; upto = τ)   # add the smoother's own σ² when it has one (E3)
 
 ## 3. Waves at vintage τ ##
-hist = segment(v[τ]; min_duration = 40, revision = rev)            # or minima = [...] supplied by the user
-hist.complete::Vector{CompleteWave}; hist.ongoing::OngoingWave; hist.starts
+hist = segment(r; t, logx, σ, min_duration = 40)     # t numeric (default indices); or starts = [...]
+hist.complete::Vector{CompleteWave}; hist.ongoing::OngoingWave; hist.starts  # starts in units of t
 w = hist.ongoing                             # wave clock t (with the fractional start offset), r, σ_r, bias, log x
 
 ## 4. Shape and parameters ##

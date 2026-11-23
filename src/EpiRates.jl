@@ -18,6 +18,7 @@ import StatsAPI: fit
 include("params.jl")
 include("shape.jl")
 include("data/waves.jl")
+include("data/segment.jl")
 
 include("inference/timeparams.jl")
 include("inference/posterior.jl")
@@ -32,7 +33,7 @@ export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough, i
 export growth_rate, log_incidence, incidence
 export FourPhase, FixedShape, ShapeGrid, ContinuousShape
 export Durations, InflectionTimes, Fractions, Amplitudes, Areas
-export CompleteWave, OngoingWave
+export CompleteWave, OngoingWave, WaveHistory, segment
 export DefaultPrior, IndependentPrior
 export WaveModel, WavePosterior, turing_model, fit_info, shape_weights
 export NUTS
