@@ -1,6 +1,7 @@
 ## Plotting ##
 
-# Recipes for Plots.jl: `plot(post)` and `plot(fc)`. Bands are central posterior intervals at the
+# Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate in colour 1 and the Forecast in
+# colour 3 (colour 2 is left for held-out data). Bands are central posterior intervals at the
 # levels `sig`, as in TimeSeriesDecompositions, each with opacity 1/(number of levels + 1) so that they stack.
 
 _alpha(sig) = 1 / (length(unique(sig)) + 1)
@@ -25,6 +26,13 @@ end
 # The times at which to draw the estimate: a fine grid, or the observations for white noise.
 _estimate_times(r, w, tend, npoints, residual) =
     residual && r isa WhiteResidual ? w.t[w.t .≤ tend] : collect(range(0, tend; length = npoints))
+
+# The horizons of a plotted forecast: the observations' step for white noise, which has no meaning between
+# them, and a fine grid otherwise.
+function _forecast_horizons(r, w, hmax, npoints, residual)
+    residual && r isa WhiteResidual && return collect(0:_step(w):max(hmax, _step(w)))
+    return collect(range(0, hmax; length = npoints))
+end
 
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
 # end a draw would otherwise contribute a rate of zero. `residual = false` draws the four-phase wave r(t; θ)
@@ -61,9 +69,10 @@ _estimate_times(r, w, tend, npoints, residual) =
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
     segments = [(tg, _rates(post, tg, residual), 1, "Estimate")]
     if w isa CurrentWave
-        h = range(0, max(0, median(vec(post[:T])) - w.tlast); length = npoints)
+        h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
+            residual)
         fc = predict(post, h; log_incidence_mean = 0, nextwave, residual)
-        push!(segments, (fc.t, fc.rate, 2, "Forecast"))
+        push!(segments, (fc.t, fc.rate, 3, "Forecast"))
     end
     for (tg, rates, color, name) in segments
         med, bands = _bands(rates, sig)
@@ -80,7 +89,7 @@ _estimate_times(r, w, tend, npoints, residual) =
         end
         @series begin
             label := name
-            linewidth --> 2
+            linewidth --> 3
             seriescolor --> color
             tg, med
         end
@@ -94,8 +103,8 @@ const _GUIDES = (rate = "Growth rate", log_incidence = "Log incidence", incidenc
 @recipe function f(fc::WaveForecast; target = :incidence, sig = [0.5, 0.9])
     X = fc[target]
     k = findlast(≤(fc.posterior.wave.tlast), fc.t)
-    segments = isnothing(k) || k == 1 ? [(1:length(fc.t), 2, "Forecast")] :
-               [(1:k, 1, "Estimate"), (k:length(fc.t), 2, "Forecast")]
+    segments = isnothing(k) || k == 1 ? [(1:length(fc.t), 3, "Forecast")] :
+               [(1:k, 1, "Estimate"), (k:length(fc.t), 3, "Forecast")]
     xguide --> "Time since wave start"
     yguide --> _GUIDES[target]
     legend --> :topright
@@ -115,7 +124,7 @@ const _GUIDES = (rate = "Growth rate", log_incidence = "Log incidence", incidenc
         end
         @series begin
             label := name
-            linewidth --> 2
+            linewidth --> 3
             seriescolor --> color
             fc.t[idx], med
         end

@@ -274,6 +274,8 @@ summary(bt)                                  # mean WIS per horizon, coverage be
 ## 8. Plotting (RecipesBase) ##
 plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data with rate_std bands at sig, Estimate; curr adds Forecast via predict's next waves
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
+# colours: Estimate 1, held-out data 2 (reserved), Forecast 3; medians at linewidth 3; a white residual's forecast
+# is drawn at the data's step, since white noise has no meaning between observations
 plot(fc; target = :incidence)                 # forecast median and bands (RecipesBase)
 ```
 

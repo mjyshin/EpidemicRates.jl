@@ -129,8 +129,9 @@ RecipesBase.is_key_supported(::Symbol) = true
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)
     @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast"]
     forecast = series[7].plotattributes
-    @test forecast[:seriescolor] == 2 && first(series[7].args[1]) == 30
-    @test last(series[7].args[1]) ≈ median(vec(curr[:T]))
+    @test forecast[:seriescolor] == 3 && first(series[7].args[1]) == 30
+    @test abs(last(series[7].args[1]) - median(vec(curr[:T]))) ≤ 1
+    @test all(≈(1), diff(series[7].args[1]))              # white noise at the data's daily step
     ν = WaveParams(θtrue; A_peak = 0.03)
     function band(next)
         series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:nextwave => next), curr)
@@ -145,5 +146,6 @@ RecipesBase.is_key_supported(::Symbol) = true
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), early)
     @test labels(series) == ["", "", "Estimate", "", "", "Forecast"]
     @test series[3].args[1] == 23:30 && series[6].args[1] == 30:50
-    @test series[3].plotattributes[:seriescolor] == 1 && series[6].plotattributes[:seriescolor] == 2
+    @test series[3].plotattributes[:seriescolor] == 1 && series[6].plotattributes[:seriescolor] == 3
+    @test series[3].plotattributes[:linewidth] == 3
 end
