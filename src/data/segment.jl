@@ -39,8 +39,7 @@ times where `r` crosses zero upwards, interpolated linearly between observations
 [`Waves`](@ref) of the past waves between consecutive starts and the current wave after the
 last; observations before the first start are dropped.
 
-- `t`: increasing numeric times, by default the indices; give them when observations are missing. Note
-  the order, rates first, unlike [`PastWave`](@ref)`(t, r)`.
+- `t`: increasing numeric times, by default the indices; give them when observations are missing.   the order, rates first, unlike [`PastWave`](@ref)`(t, r)`.
 - `min_duration`: starts closer than this are merged by keeping the deepest minimum of the log incidence,
   the integral of `r`.
 - `starts`: the wave starts themselves, in the units of `t`, in place of the zero crossings.
@@ -65,10 +64,10 @@ function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n) for k in eachindex(s)]
     past = map(1:(length(s) - 1)) do k
         i = indices[k]
-        PastWave(t[i] .- s[k], r[i]; T = s[k + 1] - s[k], start = s[k])
+        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], start = s[k])
     end
     i = last(indices)
-    current = CurrentWave(t[i] .- last(s), r[i]; tlast = last(t) - last(s), start = last(s))
+    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), start = last(s))
     return Waves(past, current, s, indices)
 end
 

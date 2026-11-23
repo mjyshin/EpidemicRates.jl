@@ -6,8 +6,8 @@ ln(m, s) = LogNormal(log(m), s)
 covers(x, truth; p = 0.95) = quantile(x, (1 - p) / 2) ≤ truth ≤ quantile(x, (1 + p) / 2)
 
 # A wave whose rates carry no information, so the posterior is the (censored) prior.
-flat(::Type{CurrentWave}; tlast) = CurrentWave([0.0, 1.0], [0.0, 0.01]; tlast, σ = 1e3)
-flat(::Type{PastWave}; T) = PastWave([0.0, 1.0], [0.0, 0.01]; T, σ = 1e3)
+flat(::Type{CurrentWave}; tlast) = CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, σ = 1e3)
+flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, σ = 1e3)
 
 function prior_only(times, marg, wave; rng = Xoshiro(1))
     prior = IndependentPrior((; A_peak = ln(0.04, 0.3), A_trough = ln(0.04, 0.3), marg...,
@@ -76,7 +76,7 @@ end
 
 @testset "recovery on a past wave" begin
     t, r = synthetic(θtrue, 64)
-    w = PastWave(t, r; T = 65)
+    w = PastWave(r, t; T = 65)
     for shape in (FourPhase(), FourPhase(; κ = 1, times = InflectionTimes()),
         FourPhase(; κ = ContinuousShape(), times = Fractions(), amplitudes = Areas()))
         post = fit(WaveModel(shape; ndraws = 500), w; rng = Xoshiro(5))
@@ -99,28 +99,28 @@ end
         θ = WaveParams(; A_peak = 0.045 + 0.003i, A_trough = 0.043, T_peak = 19 + i,
             T_zero = 38 + i, T_trough = 54, T = 64 + 2i)
         t, r = synthetic(θ, duration(θ) - 1; rng = Xoshiro(10 + i))
-        fit(WaveModel(; ndraws = 500), PastWave(t, r; T = duration(θ)); rng = Xoshiro(i))
+        fit(WaveModel(; ndraws = 500), PastWave(r, t; T = duration(θ)); rng = Xoshiro(i))
     end
     prior = fit(IndependentPrior(), past)
     @test prior isa IndependentPrior
     @test keys(prior.marginals) == (:A_peak, :A_trough, :Δ1, :Δ2, :Δ3, :Δ4, :ϵ, :κ)
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
-    now = fit(WaveModel(; prior, ndraws = 500), CurrentWave(t, r); rng = Xoshiro(21))
+    now = fit(WaveModel(; prior, ndraws = 500), CurrentWave(r, t); rng = Xoshiro(21))
     @test fit_info(now).retcode === :Success
     @test all(>(30), now[:T])
     @test covers(now[:T_zero], 39)
 
-    @test_throws ArgumentError fit(WaveModel(), CurrentWave(t, r))
-    @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), CurrentWave(t, r))
+    @test_throws ArgumentError fit(WaveModel(), CurrentWave(r, t))
+    @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), CurrentWave(r, t))
     @test_throws ArgumentError fit(WaveModel(FourPhase(; times = InflectionTimes()); prior),
-        CurrentWave(t, r))
+        CurrentWave(r, t))
 end
 
 @testset "wave validation" begin
-    @test_throws DimensionMismatch PastWave([0, 1], [0.0]; T = 2)
-    @test_throws ArgumentError PastWave([1, 0], [0.0, 0.0]; T = 2)
-    @test_throws ArgumentError PastWave([0, 3], [0.0, 0.0]; T = 2)
-    @test_throws ArgumentError CurrentWave([0, 3], [0.0, 0.0]; tlast = 2)
-    @test_throws DomainError CurrentWave([0, 1], [0.0, 0.0]; σ = -1)
+    @test_throws DimensionMismatch PastWave([0.0], [0, 1]; T = 2)
+    @test_throws ArgumentError PastWave([0.0, 0.0], [1, 0]; T = 2)
+    @test_throws ArgumentError PastWave([0.0, 0.0], [0, 3]; T = 2)
+    @test_throws ArgumentError CurrentWave([0.0, 0.0], [0, 3]; tlast = 2)
+    @test_throws DomainError CurrentWave([0.0, 0.0], [0, 1]; σ = -1)
 end

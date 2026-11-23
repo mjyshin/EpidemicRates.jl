@@ -9,7 +9,7 @@ Real-time growth-rate observations of one wave on the wave clock (`t = 0` at the
 abstract type AbstractWave end
 
 """
-    PastWave(t, r; T, σ = 0, bias = 0, start = 0.0)
+    PastWave(r, t; T, σ = 0, bias = 0, start = 0.0)
 
 A past wave, finished by the analysis date, so its duration `T` is observed: growth rates `r` at times
 `t ∈ [0, T]`. A fit conditions on `T`.
@@ -25,7 +25,7 @@ struct PastWave{S} <: AbstractWave
     bias::Vector{Float64}
     T::Float64
     start::S
-    function PastWave(t, r; T::Real, σ = 0, bias = 0, start = 0.0)
+    function PastWave(r, t; T::Real, σ = 0, bias = 0, start = 0.0)
         t, r, σ, bias = _check_series(t, r, σ, bias)
         T > 0 || throw(DomainError(T, "the duration T must be positive."))
         last(t) ≤ T || throw(ArgumentError("times must lie in [0, T]; last(t) = $(last(t)) > T = $T."))
@@ -34,7 +34,7 @@ struct PastWave{S} <: AbstractWave
 end
 
 """
-    CurrentWave(t, r; tlast = last(t), σ = 0, bias = 0, start = 0.0)
+    CurrentWave(r, t; tlast = last(t), σ = 0, bias = 0, start = 0.0)
 
 The current wave, still in progress at the analysis date `tlast`, so its duration is only known to exceed
 `tlast`; a fit censors `T` there. Use it for any wave whose end is not observed. Keywords as in
@@ -47,7 +47,7 @@ struct CurrentWave{S} <: AbstractWave
     bias::Vector{Float64}
     tlast::Float64
     start::S
-    function CurrentWave(t, r; tlast::Real = last(t), σ = 0, bias = 0, start = 0.0)
+    function CurrentWave(r, t; tlast::Real = last(t), σ = 0, bias = 0, start = 0.0)
         t, r, σ, bias = _check_series(t, r, σ, bias)
         last(t) ≤ tlast || throw(ArgumentError("tlast = $tlast precedes the last time $(last(t))."))
         return new{typeof(start)}(t, r, σ, bias, tlast, start)
@@ -62,9 +62,9 @@ Copy the wave `w` with its revision error replaced, e.g.
 `CurrentWave(waves.current; σ = σr[last(waves.indices)])` for `waves = segment(r)`.
 """
 PastWave(w::PastWave; σ = w.σ, bias = w.bias) =
-    PastWave(w.t, w.r; T = w.T, σ, bias, start = w.start)
+    PastWave(w.r, w.t; T = w.T, σ, bias, start = w.start)
 CurrentWave(w::CurrentWave; σ = w.σ, bias = w.bias) =
-    CurrentWave(w.t, w.r; tlast = w.tlast, σ, bias, start = w.start)
+    CurrentWave(w.r, w.t; tlast = w.tlast, σ, bias, start = w.start)
 
 function _check_series(t, r, σ, bias)
     n = length(t)
