@@ -97,8 +97,8 @@ function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
     ϵ² = ϵ^2
     return sum(eachindex(w.t)) do i
-        v = ϵ² + w.σ[i]^2
-        e = w.r[i] - w.bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+        v = ϵ² + w.std[i]^2
+        e = w.rate[i] - w.bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
         -(e^2 / v + log(2π * v)) / 2
     end
 end

@@ -12,7 +12,7 @@ The waves of one series, from [`segment`](@ref):
   to slice other series aligned with it.
 
 The waves are on the wave clock, `t = 0` at the start, and carry no revision error; add it with, e.g.,
-`CurrentWave(waves.current; σ)`.
+`CurrentWave(waves.current; std)`.
 """
 struct Waves{P <: PastWave, C <: CurrentWave}
     past::Vector{P}

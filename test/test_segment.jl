@@ -23,9 +23,9 @@ end
     @test waves.current.tlast ≈ 181 - starts3[3] atol = 0.1
     @test waves.indices == [11:74, 75:144, 145:181]
     @test waves.past[1].t == (11:74) .- waves.starts[1]
-    @test waves.past[2].r == r[75:144]
+    @test waves.past[2].rate == r[75:144]
     @test waves.past[2].start == waves.starts[2]
-    @test all(w -> all(iszero, w.σ), waves.past)
+    @test all(w -> all(iszero, w.std), waves.past)
     @test segment(r, 1:181).starts == waves.starts
     @test sprint(show, MIME"text/plain"(), waves) isa String
 end
@@ -61,10 +61,10 @@ end
 
 @testset "revision error is added to a wave afterwards" begin
     waves = segment(series(181))
-    σ = collect(range(0.001, 0.01; length = 181))
-    w = CurrentWave(waves.current; σ = σ[last(waves.indices)])
-    @test w.σ == σ[145:181] && w.r == waves.current.r && w.tlast == waves.current.tlast
+    s = collect(range(0.001, 0.01; length = 181))
+    w = CurrentWave(waves.current; std = s[last(waves.indices)])
+    @test w.std == s[145:181] && w.rate == waves.current.rate && w.tlast == waves.current.tlast
     c = PastWave(waves.past[1]; bias = 0.001)
     @test all(==(0.001), c.bias) && c.T == waves.past[1].T && c.start == waves.past[1].start
-    @test_throws DimensionMismatch CurrentWave(waves.current; σ = σ)
+    @test_throws DimensionMismatch CurrentWave(waves.current; std = s)
 end
