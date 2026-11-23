@@ -44,7 +44,7 @@ _estimate_times(r, w, tend, npoints, residual) =
                 linewidth := 0
                 fillrange := w.rate_mean .+ z .* w.rate_std
                 fillalpha --> _alpha(sig)
-                seriescolor --> :gray
+                seriescolor --> :lightgray
                 w.t, w.rate_mean .- z .* w.rate_std
             end
         end
