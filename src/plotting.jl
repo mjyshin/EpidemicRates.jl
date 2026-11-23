@@ -26,7 +26,7 @@ _rates(post, t) = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
             label := ""
             linewidth := 0
             fillrange := w.rate_mean .+ w.rate_std
-            fillalpha --> 0.3
+            fillalpha --> 0.15
             seriescolor --> :gray
             w.t, w.rate_mean .- w.rate_std
         end
