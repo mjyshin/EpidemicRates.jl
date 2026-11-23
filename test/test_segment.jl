@@ -23,9 +23,9 @@ end
     @test waves.current.tlast ≈ 181 - starts3[3] atol = 0.1
     @test [w.i for w in waves.past] == [11:74, 75:144] && waves.current.i == 145:181
     @test waves.past[1].t == (11:74) .- waves.starts[1]
-    @test waves.past[2].rate == r[75:144]
+    @test waves.past[2].rate_mean == r[75:144]
     @test waves.past[2].start == waves.starts[2]
-    @test all(w -> all(iszero, w.std), waves.past)
+    @test all(w -> all(iszero, w.rate_std), waves.past)
     @test segment(r, 1:181).starts == waves.starts
     @test sprint(show, MIME"text/plain"(), waves) isa String
 end
@@ -62,11 +62,11 @@ end
 @testset "rate_std is aligned to the end of the series" begin
     r = series(181)
     waves = segment(r; rate_std = [0.001, 0.002, 0.003])
-    @test all(==(0.001), waves.past[1].std) && waves.current.std[(end - 2):end] == [0.001, 0.002, 0.003]
-    @test all(==(0.001), waves.current.std[1:(end - 3)])
-    @test all(==(0.004), segment(r; rate_std = 0.004).current.std)
+    @test all(==(0.001), waves.past[1].rate_std) && waves.current.rate_std[(end - 2):end] == [0.001, 0.002, 0.003]
+    @test all(==(0.001), waves.current.rate_std[1:(end - 3)])
+    @test all(==(0.004), segment(r; rate_std = 0.004).current.rate_std)
     s = collect(range(0.001, 0.01; length = 181))
-    @test segment(r; rate_std = s).past[2].std == s[75:144]
+    @test segment(r; rate_std = s).past[2].rate_std == s[75:144]
     @test_throws DimensionMismatch segment(r; rate_std = zeros(182))
     @test_throws DimensionMismatch segment(r; rate_std = Float64[])
 end
@@ -74,12 +74,12 @@ end
 @testset "revision error is replaced afterwards" begin
     waves = segment(series(181))
     s = collect(range(0.001, 0.01; length = 181))
-    w = CurrentWave(waves.current; std = s[waves.current.i])
-    @test w.std == s[145:181] && w.rate == waves.current.rate && w.tlast == waves.current.tlast
-    @test w.i == waves.current.i && PastWave(waves.past[1]; bias = 0).i == 11:74
-    c = PastWave(waves.past[1]; bias = 0.001)
-    @test all(==(0.001), c.bias) && c.T == waves.past[1].T && c.start == waves.past[1].start
-    @test_throws DimensionMismatch CurrentWave(waves.current; std = s)
+    w = CurrentWave(waves.current; rate_std = s[waves.current.i])
+    @test w.rate_std == s[145:181] && w.rate_mean == waves.current.rate_mean && w.tlast == waves.current.tlast
+    @test w.i == waves.current.i && PastWave(waves.past[1]; rate_bias = 0).i == 11:74
+    c = PastWave(waves.past[1]; rate_bias = 0.001)
+    @test all(==(0.001), c.rate_bias) && c.T == waves.past[1].T && c.start == waves.past[1].start
+    @test_throws DimensionMismatch CurrentWave(waves.current; rate_std = s)
 end
 
 @testset "a wave built by hand indexes itself" begin

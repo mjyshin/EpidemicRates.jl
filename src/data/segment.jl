@@ -10,8 +10,8 @@ The waves of one series, from [`segment`](@ref):
 - `starts`: the start time of every wave, in the units of the input times.
 
 The waves are on the wave clock, `t = 0` at the start. Each wave's `i` holds the positions of its
-observations in the input series, to slice other series aligned with it. Each wave's `std` comes from
-`rate_std`; replace it afterwards with, e.g., `CurrentWave(waves.current; std)`.
+observations in the input series, to slice other series aligned with it. Each wave's `rate_std` comes from
+`rate_std`; replace it afterwards with, e.g., `CurrentWave(waves.current; rate_std)`.
 """
 struct Waves{P <: PastWave, C <: CurrentWave}
     past::Vector{P}
@@ -38,7 +38,7 @@ times where `r` crosses zero upwards, interpolated linearly between observations
 last; observations before the first start are dropped.
 
 - `t`: increasing numeric times, by default the indices; give them when observations are missing.
-- `rate_std`: the revision standard deviation of the rates, the `std` of each wave. A number applies to
+- `rate_std`: the revision standard deviation of the rates, the `rate_std` of each wave. A number applies to
   every rate. A vector shorter than the series covers its last observations, and the rates before them
   take its first value: give the real-time error by lag, ending at the analysis date.
 - `min_duration`: starts closer than this are merged by keeping the deepest minimum of the log incidence,
@@ -53,7 +53,7 @@ function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length
     issorted(t; lt = ≤) || throw(ArgumentError("times must be strictly increasing."))
     min_duration ≥ 0 || throw(DomainError(min_duration, "min_duration must be non-negative."))
     t, r = collect(Float64, t), collect(Float64, r)
-    std = _align_end(rate_std, n)
+    σ = _align_end(rate_std, n)
     if isnothing(starts)
         s = _upcrossings(t, r)
         s = _separate(s, _interpolate(t, _cumtrapz(t, r), s), min_duration)
@@ -66,10 +66,10 @@ function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n) for k in eachindex(s)]
     past = map(1:(length(s) - 1)) do k
         i = indices[k]
-        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], std = std[i], start = s[k], i)
+        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], rate_std = σ[i], start = s[k], i)
     end
     i = last(indices)
-    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), std = std[i],
+    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), rate_std = σ[i],
         start = last(s), i)
     return Waves(past, current, s)
 end

@@ -217,8 +217,8 @@ rev = fit(EmpiricalRevision(; combine = :smoother), v; upto = τ)   # add the sm
 
 ## 3. Waves at vintage τ ##
 waves = segment(rate_mean, t; rate_std, min_duration = 40)  # t optional; rate_std aligned to the end; or starts
-waves.past; waves.current; waves.starts         # each wave has .i, its positions in rate_mean
-w = CurrentWave(waves.current; std)            # replace the revision error afterwards
+waves.past; waves.current; waves.starts         # fields t, rate_mean, rate_std, rate_bias, i, start
+w = CurrentWave(waves.current; rate_std)            # replace the revision error afterwards
 
 ## 4. Shape and parameters ##
 shape = FourPhase(;
