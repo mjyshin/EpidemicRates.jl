@@ -9,8 +9,8 @@ Shape of one wave of the growth rate: the peak and trough amplitudes, the four p
 `Δ = (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)` and the profile curvature `κ`.
 Give either the inflection times or the durations. The inflection times are increasing by construction.
 
-The profile is ``g_κ(u) = u + κ(\\sin(πu/2) - u)``: `κ = 1` is the quarter sine of [1], `κ = 0` is
-linear, and `κ` must lie in `KAPPA_RANGE`, where ``g_κ`` is monotone.
+Each phase follows the profile ``g_κ`` of [`KAPPA_RANGE`](@ref): `κ = 1` is the quarter sine of [1],
+`κ = 0` is linear and `κ = -1` is the quarter sine reflected through the midpoint of the phase.
 
 [1] - M. J. Y. Shin, J. Paireau, S. Cauchemez. "Leveraging regularity in COVID-19 growth rate dynamics
 for epidemic wave forecasting". Epidemics 55, 100908. 2026.
@@ -100,9 +100,9 @@ Base.broadcastable(θ::WaveParams) = Ref(θ)
     inflections(θ::WaveParams)
 
 Return the inflection times `(T_peak, T_zero, T_trough, T)` on the wave clock: the rate peak, the zero
-crossing (the incidence peak), the rate trough and the end of the wave. The log incidence inflects at
-`T_peak` and `T_trough`, where ``r' = 0``, and the growth rate inflects at `T_zero` and `T`, where
-``r'' = 0`` (for `κ ≠ 0`).
+crossing (the incidence peak), the rate trough and the end of the wave. The second derivative of the log
+incidence (``r'``) changes sign at `T_peak` and `T_trough`, and that of the growth rate at `T_zero`
+(for `κ ≠ 0`); at `κ = 1`, the model of [1] in [`WaveParams`](@ref), both are zero there.
 """
 function inflections(θ::WaveParams)
     Δ1, Δ2, Δ3, Δ4 = θ.Δ

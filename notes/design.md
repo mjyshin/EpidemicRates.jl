@@ -111,8 +111,11 @@ WaveModel(shape; prior, sampler, ndraws, nchains)
 WavePosterior               # draws::Vector{WaveParams}, ϵ, shape_weights, chain, info (fit_info)
 ```
 
-**Shape profile.** g_κ(u) = u + κ(sin(πu/2) − u) on `KAPPA_RANGE` = [−1/(π/2 − 1), 1], where it is monotone.
-- κ = 1 is the paper's quarter sine (pinned to Eq. 2 by a test), κ = 0 is linear, κ < 0 the opposite curvature.
+**Shape profile.** With S(u) = sin(πu/2) and C(u) = 1 − cos(πu/2) = 1 − S(1 − u),
+g_κ(u) = u + κ(1 + κ)/2 · (S − u) + κ(κ − 1)/2 · (C − u) on `KAPPA_RANGE` = [−1, 1], where it is monotone.
+- κ = 1 is the paper's quarter sine (pinned to Eq. 2 by a test), κ = 0 is linear, and κ = −1 is the reflected
+  sine C (pinned to the reflected Eq. 2 by a test).
+- It is quadratic in κ and antisymmetric: g₋κ(u) = 1 − g_κ(1 − u) for every κ (pinned by a test).
 - Phases I and III use g(u); phases II and IV use the reflection g(1 − u) (pinned by a test).
 
 ## 4. Parametrisation and priors
@@ -444,9 +447,9 @@ scored by 14-day WIS, 50%/90% coverage and peak-timing error. Fits to past waves
 - **T_zero and A_peak are unbiased** under a free κ and under the summed-out grid {0, ¼, ½, ¾, 1}.
 - **Fixing κ = 1 when it is false biases A_peak** (0.036–0.040 against a truth of 0.045). A wrong fixed shape is the
   real risk; a free shape is not.
-- **Smooth family across linear:** g_κ(u) = u + κ(sin(πu/2) − u). It is linear in κ, κ = 1 is the paper's sine
-  and κ = 0 is linear, and it is monotone for κ ∈ [−1.75, 1]. κ = −1 is the opposite curvature, 2u − sin(πu/2).
-  This replaces the |κ| blend, which has a kink at linear.
+- **Smooth family across linear:** the quadratic interpolation of C, u and S above. It replaces the |κ| blend,
+  which has a kink at linear, and the first version, g_κ = u + κ(S − u), which is linear in κ but not
+  antisymmetric: its κ = −1 is 2u − S, not C. It was rev. 3 and was replaced after review by the user.
 - **Circular κ = sin φ** (the cycle convex → linear → concave → linear, sampled as κ = v₂/‖v‖ with v ~ N(0, I₂);
   `scratchpad/cmp/circle.jl`) gives the same posterior up to its implied prior.
   - That prior is arcsine on κ: more weight on the rounded ends, less on linear.

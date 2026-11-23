@@ -3,13 +3,30 @@
 """
     KAPPA_RANGE
 
-The interval of curvatures `κ` for which the phase profile ``g_κ(u) = u + κ(\\sin(πu/2) - u)`` is
-monotone on ``[0, 1]``: `κ = 1` (the quarter sine) down to `κ = -1/(π/2 - 1)`.
-"""
-const KAPPA_RANGE = (-1 / (π / 2 - 1), 1.0)
+The interval `[-1, 1]` of curvatures `κ` for which the phase profile is monotone on ``[0, 1]``. The
+profile interpolates quadratically in `κ` between the quarter sine ``S(u) = \\sin(πu/2)`` at `κ = 1`, the
+line ``u`` at `κ = 0` and its point reflection ``C(u) = 1 - \\cos(πu/2) = 1 - S(1 - u)`` at `κ = -1`:
 
-@inline _profile(u, κ) = u + κ * (sinpi(u / 2) - u)
-@inline _profile_integral(u, κ) = u^2 / 2 + κ * (2 / π * (1 - cospi(u / 2)) - u^2 / 2)
+```math
+g_κ(u) = u + \\frac{κ(1 + κ)}{2} (S(u) - u) + \\frac{κ(κ - 1)}{2} (C(u) - u),
+```
+
+so that ``g_{-κ}(u) = 1 - g_κ(1 - u)``.
+"""
+const KAPPA_RANGE = (-1.0, 1.0)
+
+@inline _weights(κ) = (κ * (1 + κ) / 2, κ * (κ - 1) / 2)
+
+@inline function _profile(u, κ)
+    a, b = _weights(κ)
+    return u + a * (sinpi(u / 2) - u) + b * (1 - cospi(u / 2) - u)
+end
+
+@inline function _profile_integral(u, κ)
+    a, b = _weights(κ)
+    h = u^2 / 2
+    return h + a * (2 / π * (1 - cospi(u / 2)) - h) + b * (u - 2 / π * sinpi(u / 2) - h)
+end
 
 ## Growth rate and its integral ##
 

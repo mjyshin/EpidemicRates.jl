@@ -51,6 +51,25 @@ end
     @test growth_rate(θ0, 70) == 0
 end
 
+# κ = -1: each quarter sine of Eq. (2) reflected through the midpoint of its phase.
+function reflected_rate(t, A_p, A_t, T_p, T_z, T_tr, T)
+    t ≤ T_p && return A_p * (1 - cos(π / 2 * t / T_p))
+    t ≤ T_z && return A_p * (1 - sin(π / 2 * (t - T_p) / (T_z - T_p)))
+    t ≤ T_tr && return -A_t * (1 - cos(π / 2 * (t - T_z) / (T_tr - T_z)))
+    return -A_t * (1 - sin(π / 2 * (t - T_tr) / (T - T_tr)))
+end
+
+@testset "κ = -1 is the reflected sinusoids" begin
+    θ = WaveParams(θ0; κ = -1)
+    for t in range(0, 65; length = 301)
+        @test growth_rate(θ, t) ≈ reflected_rate(t, 0.045, 0.043, 21, 39, 54, 65) atol = 1e-15
+    end
+    u = range(0, 1; length = 101)
+    for κ in (0.3, 0.7, 1.0)
+        @test _profile.(u, -κ) ≈ 1 .- _profile.(1 .- u, κ)
+    end
+end
+
 @testset "phases II and IV use the reflection g(1 - u)" begin
     for κ in (-1.0, 0.3)
         θ = WaveParams(; A_peak = 1, A_trough = 1, Δ = (1, 1, 1, 1), κ)
@@ -65,10 +84,12 @@ end
     for κ in (KAPPA_RANGE..., 0.0, 0.5)
         @test all(diff(_profile.(u, κ)) .≥ -1e-12)
     end
+    @test !all(diff(_profile.(u, 1.05)) .≥ 0)
+    @test !all(diff(_profile.(u, -1.05)) .≥ 0)
 end
 
 @testset "log_incidence is the closed-form integral" begin
-    for κ in (-1.5, -1.0, 0.0, 0.4, 1.0)
+    for κ in (-1.0, -0.6, 0.0, 0.4, 1.0)
         θ = WaveParams(; A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
             T = 80, κ)
         for t in (0.0, 5.0, 10.0, 22.0, 30.0, 40.0, 45.0, 60.0, 80.0, 95.0)
