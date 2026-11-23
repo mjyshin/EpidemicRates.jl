@@ -133,7 +133,7 @@ function legacy_past(
     end
 
     # undo preprocessing
-    θ_samp = rescale.(returned(model, chain), Δr, T)
+    θ_samp = rescale.(Array(returned(model, chain)), Δr, T)
     θ̂ = median(θ_samp)
 
     # output results
@@ -187,7 +187,7 @@ function legacy_current(
     end
 
     # undo preprocessing
-    θ_samp = rescale.(returned(model, chain), Δr, T)
+    θ_samp = rescale.(Array(returned(model, chain)), Δr, T)
     θ̂ = median(θ_samp)
 
     # output results

@@ -240,11 +240,11 @@ function get_prior(Param::Type;
 end
 
 default_proposal = (
-    A_peak=0.1, A_trough=0.1,
-    T_peak=0.05, T_zero=0.1, T_trough=0.125, T=0.2,
-    ΔT1=0.05, ΔT2=0.05, ΔT3=0.05, ΔT4=0.05,
+    A_peak=0.05, A_trough=0.05,
+    T_peak=0.1, T_zero=0.1, T_trough=0.1, T=0.05,
+    ΔT1=0.1, ΔT2=0.1, ΔT3=0.1, ΔT4=0.1,
     c1=0.1, c2=0.1, c3=0.1, c4=0.1,
-    ϵ1=0.01, ϵ2=0.01, ϵ3=0.01, ϵ4=0.01
+    ϵ1=0.1, ϵ2=0.1, ϵ3=0.1, ϵ4=0.1
 )
 
 function get_sampler(
@@ -255,29 +255,32 @@ function get_sampler(
     c1::Real=NaN, c2::Real=NaN, c3::Real=NaN, c4::Real=NaN,
     ϵ1::Real=NaN, ϵ2::Real=NaN, ϵ3::Real=NaN, ϵ4::Real=NaN
 )
+    # Turing ≥ 0.48: per-block Gaussian random walk in linked (unconstrained) space, so the
+    # proposal scales are standard deviations of the linked value; discrete blocks use prior
+    # proposals.
+    rw(σ) = MH(fill(float(σ)^2, 1, 1))
     sampler = []
-    if !isnan(A_peak) push!(sampler, :A_peak => MH(:A_peak => x -> Normal(x, A_peak))) end
-    if !isnan(A_trough) push!(sampler, :A_trough => MH(:A_trough => x -> Normal(x, A_trough))) end
+    if !isnan(A_peak) push!(sampler, :A_peak => rw(A_peak)) end
+    if !isnan(A_trough) push!(sampler, :A_trough => rw(A_trough)) end
     if Param == TimeParam
-        if !isnan(T_peak) push!(sampler, :T_peak => MH(:T_peak => x -> Normal(x, T_peak))) end
-        if !isnan(T_zero) push!(sampler, :T_zero => MH(:T_zero => x -> Normal(x, T_zero))) end
-        if !isnan(T_trough) push!(sampler, :T_trough => MH(:T_trough => x -> Normal(x, T_trough))) end
-        if !isnan(T) push!(sampler, :T => MH(:T => x -> Normal(x, T))) end
+        if !isnan(T_peak) push!(sampler, :T_peak => rw(T_peak)) end
+        if !isnan(T_zero) push!(sampler, :T_zero => rw(T_zero)) end
+        if !isnan(T_trough) push!(sampler, :T_trough => rw(T_trough)) end
+        if !isnan(T) push!(sampler, :T => rw(T)) end
     elseif Param == DeltaParam
-        if !isnan(ΔT1) push!(sampler, :ΔT1 => MH(:ΔT1 => x -> Normal(x, ΔT1))) end
-        if !isnan(ΔT2) push!(sampler, :ΔT2 => MH(:ΔT2 => x -> Normal(x, ΔT2))) end
-        if !isnan(ΔT3) push!(sampler, :ΔT3 => MH(:ΔT3 => x -> Normal(x, ΔT3))) end
-        if !isnan(ΔT4) push!(sampler, :ΔT4 => MH(:ΔT4 => x -> Normal(x, ΔT4))) end
+        if !isnan(ΔT1) push!(sampler, :ΔT1 => rw(ΔT1)) end
+        if !isnan(ΔT2) push!(sampler, :ΔT2 => rw(ΔT2)) end
+        if !isnan(ΔT3) push!(sampler, :ΔT3 => rw(ΔT3)) end
+        if !isnan(ΔT4) push!(sampler, :ΔT4 => rw(ΔT4)) end
     end
-    RandomWalk(x, p) = DiscreteNonParametric(x .+ [-1, 0, 1], [p, 1-2p, p])
-    if !isnan(c1) push!(sampler, :c1 => MH(:c1 => x -> RandomWalk(x, c1))) end
-    if !isnan(c2) push!(sampler, :c2 => MH(:c2 => x -> RandomWalk(x, c2))) end
-    if !isnan(c3) push!(sampler, :c3 => MH(:c3 => x -> RandomWalk(x, c3))) end
-    if !isnan(c4) push!(sampler, :c4 => MH(:c4 => x -> RandomWalk(x, c4))) end
-    if !isnan(ϵ1) push!(sampler, :ϵ1 => MH(:ϵ1 => x -> Normal(x, ϵ1))) end
-    if !isnan(ϵ2) push!(sampler, :ϵ2 => MH(:ϵ2 => x -> Normal(x, ϵ2))) end
-    if !isnan(ϵ3) push!(sampler, :ϵ3 => MH(:ϵ3 => x -> Normal(x, ϵ3))) end
-    if !isnan(ϵ4) push!(sampler, :ϵ4 => MH(:ϵ4 => x -> Normal(x, ϵ4))) end
+    if !isnan(c1) push!(sampler, :c1 => MH()) end
+    if !isnan(c2) push!(sampler, :c2 => MH()) end
+    if !isnan(c3) push!(sampler, :c3 => MH()) end
+    if !isnan(c4) push!(sampler, :c4 => MH()) end
+    if !isnan(ϵ1) push!(sampler, :ϵ1 => rw(ϵ1)) end
+    if !isnan(ϵ2) push!(sampler, :ϵ2 => rw(ϵ2)) end
+    if !isnan(ϵ3) push!(sampler, :ϵ3 => rw(ϵ3)) end
+    if !isnan(ϵ4) push!(sampler, :ϵ4 => rw(ϵ4)) end
 
     Gibbs(sampler...)
 end
@@ -325,7 +328,7 @@ function sample_past(
     end
 
     # undo preprocessing
-    θ_samp = rescale.(returned(model, chain), Δr, T)
+    θ_samp = rescale.(Array(returned(model, chain)), Δr, T)
     θ̂ = median(θ_samp)
 
     # output results
@@ -378,7 +381,7 @@ function sample_current(
     end
 
     # undo preprocessing
-    θ_samp = rescale.(returned(model, chain), Δr, T)
+    θ_samp = rescale.(Array(returned(model, chain)), Δr, T)
     θ̂ = median(θ_samp)
 
     # output results
