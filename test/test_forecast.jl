@@ -33,7 +33,8 @@ end
     lo, hi = quantile(fc, :log_incidence, 0.025), quantile(fc, :log_incidence, 0.975)
     @test all(lo[fc.t .≤ 65] .≤ truth .≤ hi[fc.t .≤ 65])
 
-    exact = predict(curr, h; log_incidence_mean = logx, log_incidence_std = 0, nextwave = nothing)
+    exact = predict(curr, h; log_incidence_mean = logx, log_incidence_std = 0, nextwave = nothing,
+        residual = false)
     @test all(≈(logx[end]), exact[:log_incidence][:, 1])
     for (d, θ) in enumerate(vec(curr.draws))
         after = fc.t .> duration(θ)
@@ -42,7 +43,7 @@ end
     end
 
     ν = WaveParams(θtrue; A_peak = 0.03)
-    fixed = predict(curr, h; log_incidence_mean = logx[end], nextwave = ν)
+    fixed = predict(curr, h; log_incidence_mean = logx[end], nextwave = ν, residual = false)
     d = 1
     θ = vec(curr.draws)[d]
     j = findfirst(>(duration(θ)), fixed.t)
@@ -64,19 +65,20 @@ end
     t, r = synthetic(θtrue, 30; rng = Xoshiro(73))
     curr = fit(model, CurrentWave(r, t); rng = Xoshiro(74))
     logx = log(100) .+ log_incidence.(θtrue, t)
-    fc = predict(curr, -7:20; log_incidence_mean = logx, nextwave = nothing)
+    fc = predict(curr, -7:20; log_incidence_mean = logx, nextwave = nothing, residual = false)
     @test fc.anchor == 23 && fc.t == 23:50 && all(≈(logx[end - 7]), fc[:log_incidence][:, 1])
     @test fc[:log_incidence][:, 8] ≈ logx[end - 7] .+ log_incidence.(vec(curr.draws), 30) .-
                                      log_incidence.(vec(curr.draws), 23)
-    @test predict(curr, -7:20; log_incidence_mean = logx[(end - 7):end], nextwave = nothing).log_incidence ≈
-          fc.log_incidence
-    later = predict(curr, 3:20; log_incidence_mean = logx, nextwave = nothing)
+    short = predict(curr, -7:20; log_incidence_mean = logx[(end - 7):end], nextwave = nothing,
+        residual = false)
+    @test short.log_incidence ≈ fc.log_incidence
+    later = predict(curr, 3:20; log_incidence_mean = logx, nextwave = nothing, residual = false)
     @test later.anchor == 30 && all(≈(logx[end]), later[:log_incidence][:, 1] .-
                                                (log_incidence.(vec(curr.draws), 33) .-
                                                 log_incidence.(vec(curr.draws), 30)))
-    shifted = predict(curr, -7.5:1; log_incidence_mean = logx, nextwave = nothing)
+    shifted = predict(curr, -7.5:1; log_incidence_mean = logx, nextwave = nothing, residual = false)
     @test all(≈((logx[end - 8] + logx[end - 7]) / 2), shifted[:log_incidence][:, 1])
-    scalar = predict(curr, -7:1; log_incidence_mean = 5.0, nextwave = nothing)
+    scalar = predict(curr, -7:1; log_incidence_mean = 5.0, nextwave = nothing, residual = false)
     @test all(≈(5.0), scalar[:log_incidence][:, 1])
 end
 
@@ -85,7 +87,7 @@ end
     model = WaveModel(; ndraws = 200, nchains = 2, prior = DefaultPrior(; duration = 65))
     curr = fit(model, CurrentWave(r, t); rng = Xoshiro(67))
     logx = log_incidence.(θtrue, t)
-    pk = incidence_peak(predict(curr, 0:10; log_incidence_mean = logx, nextwave = nothing))
+    pk = incidence_peak(predict(curr, 0:10; log_incidence_mean = logx, nextwave = nothing, residual = false))
     k = argmax(logx)
     passed = vec(curr[:T_zero]) .≤ 50
     @test count(passed) > 300
@@ -129,8 +131,7 @@ RecipesBase.is_key_supported(::Symbol) = true
         series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:nextwave => next), curr)
         return series[5].plotattributes[:fillrange]
     end
-    upper, lone = band(ν), band(nothing)
-    @test last(upper) > 0 && last(lone) == 0         # the next wave lifts the band off zero
+    @test band(ν) != band(nothing)                   # the plotted forecast uses the next wave
 
     fc = predict(curr, 0:20; log_incidence_mean = 0, nextwave = nothing)
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:target => :rate), fc)

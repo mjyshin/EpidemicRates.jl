@@ -5,8 +5,8 @@ module EpiRates
 using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet, LogNormal, Uniform,
                      logccdf, logcdf, logdiffcdf, logpdf, ncategories, probs, truncated
 using DynamicPPL: @addlogprob!, @model, InitFromParams, logjoint, returned, to_submodel
-using KernelFunctions: Kernel, Matern52Kernel, kernelmatrix, with_lengthscale
-using LinearAlgebra: Diagonal, I, LowerTriangular, Symmetric, cholesky, diag, issuccess, logdet
+using KernelFunctions: Kernel, Matern52Kernel, WhiteKernel, kernelmatrix, with_lengthscale
+using LinearAlgebra: I, Symmetric, cholesky, diag, eigen, issuccess
 using LogExpFunctions: logit, logsumexp, softmax
 using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
 using Optim: Optim, NelderMead, optimize

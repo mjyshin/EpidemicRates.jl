@@ -93,8 +93,8 @@ end
 
 ## Wave ##
 
-# The log likelihood of the rates given the wave: independent with a white residual (`L` is nothing), or
-# multivariate normal with the Cholesky factor `L` of a GP residual's covariance.
+# The log likelihood of the rates given the wave and the amplitude ϵ of the residual: a sum over independent
+# rates for a white residual (`S` is nothing), or through the precomputed spectral form of a GP residual.
 function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, ::Nothing)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
     ϵ² = ϵ^2
@@ -105,33 +105,30 @@ function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, ::Nothing)
     end
 end
 
-function _loglik(w::AbstractWave, amps, a, Δ, κ, _, L::LowerTriangular)
+function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, S::_Spectral)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
     e = [w.rate_mean[i] - w.rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
-    return -sum(abs2, L \ e) / 2 - sum(log, diag(L)) - length(e) * log(2π) / 2
+    return _logdensity(S, e, ϵ)
 end
 
 _discrete(s::FixedShape, _) = ([s.κ], [0.0])
 _discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
 
-# The rates are rate_mean_i = r(t_i; θ) + residual_i + rate_bias_i + real-time error. A discrete κ is summed
+# The rates are rate_mean = r(t; θ) + f(t) + e, the residual f ~ GP(0, ϵ² k) and the real-time error
+# e ~ Normal(rate_bias, rate_std²). A discrete κ is summed
 # out; `lw` keeps the log posterior weight of each κ given the other parameters.
-@model function _wavemodel(w::AbstractWave, m, p::NamedTuple, L)
+@model function _wavemodel(w::AbstractWave, m, p::NamedTuple, S)
     a ~ to_submodel(_magnitude(m.amplitudes, p), false)
     Δ ~ to_submodel(_timing(m.times, p, w), false)
-    if m.residual isa WhiteResidual          # a GP residual's amplitude is fixed
-        ϵ ~ p.ϵ
-    else
-        ϵ = m.residual.ϵ
-    end
+    ϵ ~ p.ϵ
     if m.shape isa ContinuousShape
         κ ~ p.κ
         κs = [κ]
-        lw = [_loglik(w, m.amplitudes, a, Δ, κ, ϵ, L)]
+        lw = [_loglik(w, m.amplitudes, a, Δ, κ, ϵ, S)]
     else
         κs, lw0 = _discrete(m.shape, p)
-        lw = map((κ, l0) -> l0 + _loglik(w, m.amplitudes, a, Δ, κ, ϵ, L), κs, lw0)
+        lw = map((κ, l0) -> l0 + _loglik(w, m.amplitudes, a, Δ, κ, ϵ, S), κs, lw0)
     end
     @addlogprob! (; loglikelihood = logsumexp(lw))
     return (; a, Δ, ϵ, κs, lw)

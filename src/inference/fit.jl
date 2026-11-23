@@ -7,7 +7,8 @@ Return the DynamicPPL model that `fit` samples, for use with `condition`, `fix`,
 sampler.
 """
 function turing_model(m::WaveModel, w::AbstractWave)
-    return _wavemodel(w, m, marginals(m.prior, m, w), _factor(m.residual, w))
+    S = m.residual isa WhiteResidual ? nothing : _spectral(m.residual, w)
+    return _wavemodel(w, m, marginals(m.prior, m, w), S)
 end
 
 ## Fit ##
@@ -52,15 +53,13 @@ function _draw(rng, amplitudes, r)
     return WaveParams(A_peak, A_trough, r.Δ, κ)
 end
 
-# Diagnose the sampled coordinates on an unbounded scale: logs, and the logit of a continuous κ; a GP
-# residual's ϵ is fixed.
+# Diagnose the sampled coordinates on an unbounded scale: logs, and the logit of a continuous κ.
 function _convergence(m::WaveModel, R::AbstractMatrix, chain)
     κs = m.shape isa ContinuousShape
-    ϵs = m.residual isa WhiteResidual
-    Q = Array{Float64}(undef, size(R)..., length(coord_names(m.amplitudes)) + 4 + ϵs + κs)
+    Q = Array{Float64}(undef, size(R)..., length(coord_names(m.amplitudes)) + 5 + κs)
     for j in axes(R, 2), i in axes(R, 1)
         r = R[i, j]
-        q = log.((values(r.a)..., r.Δ..., (ϵs ? (r.ϵ,) : ())...))
+        q = log.((values(r.a)..., r.Δ..., r.ϵ))
         Q[i, j, :] .= κs ? (q..., _unit_logit(m.shape, only(r.κs))) : q
     end
     rh = rhat(Q)

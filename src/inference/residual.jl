@@ -3,30 +3,25 @@
 """
     AbstractResidual
 
-How a [`WaveModel`](@ref) treats the misfit of the rates around the four-phase wave: [`WhiteResidual`](@ref)
-or [`GPResidual`](@ref). Both have the amplitude `ϵ`.
+The misfit `f` of the rates around the four-phase wave: `rate_mean = r(t; θ) + f(t) + e`, with
+`f ~ GP(0, ϵ² k)` and the real-time error `e ~ Normal(rate_bias, rate_std²)`. The amplitude `ϵ` is
+sampled with the wave; the kernel `k` is white ([`WhiteResidual`](@ref)) or smooth ([`GPResidual`](@ref)).
 """
 abstract type AbstractResidual end
 
 """
     WhiteResidual()
 
-Independent misfit with standard deviation `ϵ`, sampled with the wave: the rates are
-`rate_mean_i ~ Normal(r(t_i; θ) + rate_bias_i, ϵ² + rate_std_i²)`. The default.
+Independent misfit, the white kernel: `f(t_i) ~ Normal(0, ϵ²)` independently. The default, and the limit
+`l → 0` of [`GPResidual`](@ref).
 """
 struct WhiteResidual <: AbstractResidual end
 
 """
-    GPResidual(kernel = Matern52Kernel(); ϵ = nothing, l = nothing, jitter = 1e-6)
+    GPResidual(kernel = Matern52Kernel(); l = nothing)
 
-Smooth misfit, a Gaussian process with amplitude `ϵ` and lengthscale `l`:
-`rate_mean = r(t; θ) + f(t) + e`, with `f ~ GP(0, ϵ² k(t / l))` and the real-time error
-`e ~ Normal(rate_bias, rate_std²)`. `ϵ` and `l` are fixed in a fit, which then samples the wave only, so
-the covariance is factorised once per wave; estimate them from past waves with
-`fit(GPResidual(), posteriors)`. The rates of a smoother leave no white misfit, so there is none; `jitter`,
-relative to `ϵ²`, keeps the covariance positive definite.
-
-The white residual is the limit `l → 0`, with the same `ϵ`.
+Smooth misfit, a Gaussian process with the stationary `kernel` at lengthscale `l`. The lengthscale is fixed
+in a fit; estimate it from past waves with `fit(GPResidual(), posteriors)`.
 
 !!! note
     The rates must be smooth, as a smoother's are, or carry their noise in `rate_std`: the GP cannot
@@ -34,88 +29,106 @@ The white residual is the limit `l → 0`, with the same `ϵ`.
 """
 struct GPResidual{K} <: AbstractResidual
     kernel::K
-    ϵ::Union{Nothing, Float64}
     l::Union{Nothing, Float64}
-    jitter::Float64
-    function GPResidual(kernel::Kernel = Matern52Kernel(); ϵ::Union{Nothing, Real} = nothing,
-            l::Union{Nothing, Real} = nothing, jitter::Real = 1e-6)
-        isnothing(ϵ) || ϵ > 0 || throw(DomainError(ϵ, "ϵ must be positive."))
+    function GPResidual(kernel::Kernel = Matern52Kernel(); l::Union{Nothing, Real} = nothing)
         isnothing(l) || l > 0 || throw(DomainError(l, "l must be positive."))
-        jitter > 0 || throw(DomainError(jitter, "jitter must be positive."))
-        return new{typeof(kernel)}(kernel, ϵ, l, jitter)
+        return new{typeof(kernel)}(kernel, l)
     end
 end
 
-_isfitted(r::GPResidual) = !isnothing(r.ϵ) && !isnothing(r.l)
-
-function Base.show(io::IO, r::GPResidual)
-    print(io, "GPResidual(", r.kernel, "; ϵ = ", _round(r.ϵ), ", l = ", _round(r.l), ")")
-end
+Base.show(io::IO, r::GPResidual) = print(io, "GPResidual(", r.kernel, "; l = ", _round(r.l), ")")
 _round(::Nothing) = nothing
 _round(x) = round(x; sigdigits = 4)
 
-_scaled(r::GPResidual, ϵ = r.ϵ, l = r.l) = ϵ^2 * with_lengthscale(r.kernel, l)
-
-# The covariance of a wave's rates around the mean: the GP plus the real-time error.
-function _covariance(r::GPResidual, w::AbstractWave, ϵ = r.ϵ, l = r.l)
-    K = kernelmatrix(_scaled(r, ϵ, l), w.t)
-    return Symmetric(K + Diagonal(w.rate_std .^ 2 .+ r.jitter * ϵ^2))
+# The kernel at unit amplitude.
+_kernel(::WhiteResidual) = WhiteKernel()
+function _kernel(r::GPResidual)
+    isnothing(r.l) && throw(ArgumentError("the GPResidual has no lengthscale: estimate it from past waves \
+        with fit(GPResidual(), posteriors), or give l."))
+    return with_lengthscale(r.kernel, r.l)
 end
 
-# The lower Cholesky factor that a fit with this residual needs, or nothing.
-_factor(::WhiteResidual, _) = nothing
-function _factor(r::GPResidual, w::AbstractWave)
-    _isfitted(r) || throw(ArgumentError("the GPResidual has no ϵ and l: estimate them from past waves \
-        with fit(GPResidual(), posteriors), or give them."))
-    return LowerTriangular(Matrix(cholesky(_covariance(r, w)).L))
+# The variance of the real-time error, with a floor relative to the rates so that it can be inverted.
+_error_variance(w) = w.rate_std .^ 2 .+ 1e-12 * max(maximum(abs2, w.rate_mean), eps())
+
+# The covariance `ϵ² K + D` of a wave's residuals, `D` the real-time error variance, through the
+# eigenvectors `Q` and eigenvalues `λ` of `D^(-1/2) K D^(-1/2)`: it is `D^(1/2) Q (ϵ² Λ + I) Qᵀ D^(1/2)` for
+# every `ϵ`, so a fit that samples `ϵ` evaluates it in O(n²). `W = Qᵀ D^(-1/2)`.
+struct _Spectral
+    W::Matrix{Float64}
+    λ::Vector{Float64}
+    logdetD::Float64
 end
 
-"""
-    fit(residual::GPResidual, posteriors; ϵ = nothing, l = nothing)
+function _spectral(r::AbstractResidual, w::AbstractWave)
+    d = _error_variance(w)
+    s = 1 ./ sqrt.(d)
+    K = kernelmatrix(_kernel(r), w.t)
+    E = eigen(Symmetric(s .* K .* s'))
+    return _Spectral(E.vectors' .* s', max.(E.values, 0), sum(log, d))
+end
 
-Estimate the amplitude `ϵ` and lengthscale `l` by maximum marginal likelihood (type II), pooled over the
-waves of `posteriors` at their posterior median shapes, and return the fitted `GPResidual`. The
-posteriors may come from a white or a GP residual; refitting the waves with the result and estimating
-again refines it. `ϵ` and `l` give the starting values.
+# The log density of the residuals `e` with amplitude `ϵ`.
+function _logdensity(S::_Spectral, e, ϵ)
+    z = S.W * e
+    v = ϵ^2 .* S.λ .+ 1
+    return -(sum(z .^ 2 ./ v) + sum(log, v) + S.logdetD + length(e) * log(2π)) / 2
+end
+
+# (ϵ² K + D)⁻¹ e
+_solve(S::_Spectral, e, ϵ) = S.W' * ((S.W * e) ./ (ϵ^2 .* S.λ .+ 1))
+
 """
-function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; ϵ::Real = NaN, l::Real = NaN)
+    fit(residual::GPResidual, posteriors; l = nothing)
+
+Estimate the lengthscale `l` by maximum marginal likelihood (type II), pooled over the waves of
+`posteriors` at their posterior median shapes and amplitudes `ϵ`, and return the fitted `GPResidual`. The
+posteriors may come from a white or a GP residual; refitting the waves with the result and estimating again
+refines it. `l` gives the starting value.
+"""
+function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Nothing, Real} = nothing)
     isempty(posts) && throw(ArgumentError("no posteriors to fit the residual to."))
-    waves = [post.wave for post in posts]
-    res = [_residuals(post.wave, WaveParams(median(post))) for post in posts]
-    ϵ0 = isnan(ϵ) ? max(std(reduce(vcat, res)), eps()) : ϵ
-    l0 = isnan(l) ? median(diff(first(waves).t)) * 5 : l
-    nlml(x) = -sum(zip(waves, res)) do (w, e)
-        C = cholesky(_covariance(r, w, exp(x[1]), exp(x[2])); check = false)
-        issuccess(C) || return -Inf
-        -sum(abs2, C.L \ e) / 2 - logdet(C) / 2 - length(e) * log(2π) / 2
+    data = map(posts) do post
+        m = median(post)
+        (post.wave, _residuals(post.wave, WaveParams(m)), m.ϵ)
     end
-    opt = optimize(nlml, log.([ϵ0, l0]), NelderMead())
-    Optim.converged(opt) || @warn "The GP hyperparameters did not converge." opt
-    ϵ̂, l̂ = exp.(Optim.minimizer(opt))
-    return GPResidual(r.kernel; ϵ = ϵ̂, l = l̂, jitter = r.jitter)
+    l0 = something(l, 5 * median(diff(first(data)[1].t)))
+    nlml(x) = -sum(data) do (w, e, ϵ)
+        _logdensity(_spectral(GPResidual(r.kernel; l = exp(only(x))), w), e, ϵ)
+    end
+    opt = optimize(nlml, [log(l0)], NelderMead())
+    Optim.converged(opt) || @warn "The lengthscale did not converge." opt
+    return GPResidual(r.kernel; l = exp(only(Optim.minimizer(opt))))
 end
 
 _residuals(w::AbstractWave, θ::WaveParams) = w.rate_mean .- w.rate_bias .- growth_rate.(θ, w.t)
 
-# Draws of the residual at times `g`, given each posterior draw's residuals on its wave: a matrix of
-# draws × times, or nothing for a white residual.
-_residual_paths(_, ::WhiteResidual, _, _) = nothing
-function _residual_paths(rng, r::GPResidual, post, g)
+# Draws of the residual at times `g`, conditioned for each posterior draw on its residuals and amplitude, by
+# pathwise conditioning: a joint prior draw at the wave's times and `g`, corrected by the data. A matrix of
+# draws × times.
+function _residual_paths(rng, r::AbstractResidual, post, g)
     w = post.wave
-    k = _scaled(r)
-    C = cholesky(_covariance(r, w))
-    Kgw = kernelmatrix(k, g, w.t)
-    A = (C \ Kgw')'
-    Lv = _psd_factor(Symmetric(kernelmatrix(k, g) - A * Kgw'), r.ϵ^2)
-    E = reduce(hcat, [_residuals(w, θ) for θ in vec(post.draws)])
-    return (A * E)' .+ randn(rng, length(post), length(g)) * Lv'
+    n = length(w.t)
+    k = _kernel(r)
+    S = _spectral(r, w)
+    sd = sqrt.(_error_variance(w))
+    L = _psd_factor(Symmetric(kernelmatrix(k, [w.t; g])))
+    Kgo = kernelmatrix(k, g, w.t)
+    F = Matrix{Float64}(undef, length(post), length(g))
+    for (d, (θ, ϵ)) in enumerate(zip(vec(post.draws), vec(post.ϵ)))
+        u = ϵ .* (L * randn(rng, size(L, 1)))
+        e = _residuals(w, θ) .- u[1:n] .- sd .* randn(rng, n)
+        F[d, :] = u[(n + 1):end] .+ ϵ^2 .* (Kgo * _solve(S, e, ϵ))
+    end
+    return F
 end
 
 # A lower factor of a covariance that may be singular to working precision.
-function _psd_factor(V, scale)
+function _psd_factor(V)
+    scale = max(maximum(diag(V)), eps())
     for δ in (1e-12, 1e-10, 1e-8, 1e-6)
         C = cholesky(V + δ * scale * I; check = false)
         issuccess(C) && return C.L
     end
-    throw(ArgumentError("the conditional covariance of the residual is not positive definite."))
+    throw(ArgumentError("the covariance of the residual is not positive definite."))
 end

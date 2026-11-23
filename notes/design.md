@@ -377,6 +377,14 @@ test/{runtests, test_shape, test_transforms, test_inference, test_forecast, test
 
 ### 8.6 GP residual: decisions (2026-11-23)
 
+**Unified (supersedes the points below where they differ).** Both residuals are rate_mean = r(t; θ) + f(t) + e,
+f ~ GP(0, ϵ² k), e ~ N(rate_bias, rate_std²), with k white (`WhiteResidual`) or Matérn-5/2 at lengthscale l
+(`GPResidual`). ϵ is sampled in both, with its prior learned from past waves; only l is fixed, estimated by type-II
+ML (`fit(GPResidual(), posteriors)`). Sampling ϵ stays O(n²): D^(-1/2) K D^(-1/2) = QΛQᵀ is computed once per wave.
+Forecasts and plots include f for both kernels by pathwise conditioning (a joint prior draw corrected by each
+draw's data, no factorisation per draw); `predict(...; residual = false)` gives the four-phase mean alone. Sampling
+l was tried and dropped: the factorisation per gradient step made a 27-day wave take minutes instead of 0.4 s.
+
 - Model: rate_mean_i = r(t_i; θ) + f(t_i) + e_i, f ~ GP(0, ϵ² k_l) (Matérn-5/2), e_i ~ N(rate_bias_i, rate_std_i²).
 - Names: ϵ is the residual amplitude in both models (white: iid sd; GP: marginal sd), l the lengthscale; the white
   model is the l → 0 limit. σ is not used, to keep it apart from `rate_std`.

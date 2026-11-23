@@ -50,7 +50,7 @@ end
 
 """
     predict(post::WavePosterior, h; log_incidence_mean, log_incidence_std = 0, nextwave,
-            inverse = exp, rng)
+            residual = true, inverse = exp, rng)
 
 Forecast the current wave of `post` at horizons `h` from its last observation, continuing with the
 waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory.
@@ -69,11 +69,14 @@ most recent oscillations of the trend. Each draw sets the log incidence there to
   [`WaveParams`](@ref), the same for every draw; or `nothing`, a rate of zero after the wave. The
   default is the prior of the fit refitted with the current wave added, if it was fitted to past
   waves, or else the prior of the fit.
+- `residual`: include the residual `f` of the model, conditioned on each draw's data and integrated into
+  the log incidence (independent noise for a [`WhiteResidual`](@ref), a smooth path for a
+  [`GPResidual`](@ref)); `false` forecasts the four-phase wave alone.
 - `inverse`: the inverse of the transform of the incidence, `exp` for a log transform; `expm1` for log1p.
 """
 function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::AbstractVector{<:Real};
         log_incidence_mean, log_incidence_std = 0, nextwave = _with_wave(post.model.prior, post),
-        inverse = exp, rng::AbstractRNG = Random.default_rng())
+        residual::Bool = true, inverse = exp, rng::AbstractRNG = Random.default_rng())
     isempty(h) && throw(ArgumentError("give at least one horizon."))
     w = post.wave
     h = collect(Float64, h)
@@ -84,8 +87,8 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
     σ = _at(log_incidence_std, w, ta, :log_incidence_std)
     σ ≥ 0 || throw(DomainError(σ, "log_incidence_std must be non-negative."))
     next = _nextwave(nextwave, post)
-    g = _grid(post.model.residual, ta, t)
-    F = _residual_paths(rng, post.model.residual, post, g)
+    g = residual ? _grid(post.model.residual, w, ta, t) : nothing
+    F = residual ? _residual_paths(rng, post.model.residual, post, g) : nothing
     D = length(post)
     rate = Matrix{Float64}(undef, D, length(t))
     logx = similar(rate)
@@ -117,19 +120,23 @@ function _mean_log_incidence(θ, ν, s)
     return log_incidence(θ, s) + sum(((a, η),) -> log_incidence(η, s - a), ν; init = 0.0)
 end
 
-# The times at which a GP residual is drawn: the forecast times, and a grid from the start fine enough to
-# integrate it.
-_grid(::WhiteResidual, _, _) = nothing
-function _grid(r::GPResidual, ta, t)
-    δ = min(1.0, r.l / 4)
-    return sort!(unique!([collect(range(ta, maximum(t); length = ceil(Int, (maximum(t) - ta) / δ) + 1)); t]))
+# The times at which the residual is drawn: the forecast times, and a grid from the start fine enough to
+# integrate it, the step of the observations for white noise and finer for a short lengthscale.
+_step(w) = length(w.t) > 1 ? median(diff(w.t)) : 1.0
+_grid(::WhiteResidual, w, ta, t) = _gridded(_step(w), ta, t)
+_grid(r::GPResidual, w, ta, t) = _gridded(min(_step(w), r.l / 4), ta, t)
+function _gridded(δ, ta, t)
+    tmax = maximum(t)
+    return sort!(unique!([collect(range(ta, tmax; length = ceil(Int, (tmax - ta) / δ) + 1)); t]))
 end
 
-# The incidence peak of a trajectory: its highest point on the grid, unless that is the grid's start (the
-# peak came before the forecast) or end, where the residual has died out and the wave's own zero crossing
-# is the peak if it lies beyond.
+# The incidence peak of a trajectory: its highest point on the grid within the current wave, unless that
+# is the grid's start (the peak came before the forecast) or the grid ends first, where the wave's own zero
+# crossing is the peak if it lies beyond.
 function _trajectory_peak(θ, g, r, lx)
-    k = argmax(lx)
+    K = something(findlast(≤(duration(θ)), g), 0)
+    K < 2 && return (NaN, -Inf)
+    k = argmax(view(lx, 1:K))
     if k == length(g)
         tz = inflections(θ).T_zero
         tz > last(g) && return (tz, last(lx) + log_incidence(θ, tz) - log_incidence(θ, last(g)))
@@ -212,8 +219,8 @@ end
     incidence_peak(fc::WaveForecast)
 
 Return draws of the `time` (on the wave clock) and `value` of the incidence peak of the current wave.
-A draw whose rate crosses zero downwards after the start of the forecast peaks there (with a
-[`GPResidual`](@ref), the rate including the residual); otherwise, or if the observed peak is higher, the
+A draw peaks at the highest point of its trajectory after the start of the forecast (at its rate's
+zero crossing, without the residual); otherwise, or if the observed peak is higher, the
 peak is the observed one, given by a vector `log_incidence_mean` to
 [`predict`](@ref) (and `NaN` without it).
 """
