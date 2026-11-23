@@ -219,10 +219,10 @@ default_prior = (
     A_peak=Normal(0.5, 0.1), A_trough=Normal(0.5, 0.1),
     T_peak=Normal(0.25, 0.05), T_zero=Normal(0.5, 0.1), T_trough=Normal(0.75, 0.15), T=Normal(1, 0.2),
     ΔT1=Normal(0.25, 0.05), ΔT2=Normal(0.25, 0.05), ΔT3=Normal(0.25, 0.05), ΔT4=Normal(0.25, 0.05),
-    c1=Categorical([1/exp(1), 1, exp(1)]/sum([1/exp(1), 1, exp(1)])),
-    c2=Categorical([1/exp(1), 1, exp(1)]/sum([1/exp(1), 1, exp(1)])),
-    c3=Categorical([1/exp(1), 1, exp(1)]/sum([1/exp(1), 1, exp(1)])),
-    c4=Categorical([1/exp(1), 1, exp(1)]/sum([1/exp(1), 1, exp(1)])),
+    c1=Categorical(exp.(-1:1)/sum(exp.(-1:1))),
+    c2=Categorical(exp.(-1:1)/sum(exp.(-1:1))),
+    c3=Categorical(exp.(-1:1)/sum(exp.(-1:1))),
+    c4=Categorical(exp.(-1:1)/sum(exp.(-1:1))),
     ϵ1=Normal(0.05, 0.01), ϵ2=Normal(0.05, 0.01), ϵ3=Normal(0.05, 0.01), ϵ4=Normal(0.05, 0.01),
     l=Normal(0.1, 0.02)
 )

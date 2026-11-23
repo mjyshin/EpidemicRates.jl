@@ -16,18 +16,16 @@
     A_trough ~ truncated(ρ.A_trough, lower=0)
     if A_trough ≤ 0 Turing.@addlogprob!(-Inf); return nothing end
 
-    T_max = isnan(T_fixed) ? Inf : T_fixed
-    T_peak ~ truncated(ρ.T_peak, 0, T_max)
-    if !(0 < T_peak < T_max) Turing.@addlogprob!(-Inf); return nothing end
-    T_zero ~ truncated(ρ.T_zero, T_peak, T_max)
-    if !(T_peak < T_zero < T_max) Turing.@addlogprob!(-Inf); return nothing end
-    T_trough ~ truncated(ρ.T_trough, T_zero, T_max)
-    if !(T_zero < T_trough < T_max) Turing.@addlogprob!(-Inf); return nothing end
     if isnan(T_fixed)
-        T_min = max(T_min, T_trough)
         T ~ truncated(ρ.T, lower=T_min)
         if T ≤ T_min Turing.@addlogprob!(-Inf); return nothing end
     else T = T_fixed end
+    T_trough ~ truncated(ρ.T_trough, 0, T)
+    if !(0 < T_trough < T) Turing.@addlogprob!(-Inf); return nothing end
+    T_zero ~ truncated(ρ.T_zero, 0, T_trough)
+    if !(0 < T_zero < T_trough) Turing.@addlogprob!(-Inf); return nothing end
+    T_peak ~ truncated(ρ.T_peak, 0, T_zero)
+    if !(0 < T_peak < T_zero) Turing.@addlogprob!(-Inf); return nothing end
 
     ϵ_model_min, ϵ_model_max = max(ϵ_model_min, 0), max(ϵ_model_max, 0)
     ϵ1 ~ truncated(ρ.ϵ1, ϵ_model_min, ϵ_model_max)
@@ -60,22 +58,19 @@ end
     if A_trough ≤ 0 Turing.@addlogprob!(-Inf); return nothing end
 
     T_max = isnan(T_fixed) ? Inf : T_fixed
-    ΔT1 ~ truncated(ρ.ΔT1, 0, T_max)
-    if !(0 < ΔT1 < T_max) Turing.@addlogprob!(-Inf); return nothing end
-    T_peak = ΔT1
-    ΔT2_max = T_max - T_peak
-    ΔT2 ~ truncated(ρ.ΔT2, 0, ΔT2_max)
-    if !(0 < ΔT2 < ΔT2_max) Turing.@addlogprob!(-Inf); return nothing end
-    T_zero = T_peak + ΔT2
-    ΔT3_max = T_max - T_zero
-    ΔT3 ~ truncated(ρ.ΔT3, 0, ΔT3_max)
-    if !(0 < ΔT3 < ΔT3_max) Turing.@addlogprob!(-Inf); return nothing end
-    T_trough = T_zero + ΔT3
+    ΔT4 ~ truncated(ρ.ΔT4, 0, T_max)
+    if !(0 < ΔT4 < T_max) Turing.@addlogprob!(-Inf); return nothing end
+    T_trough_max = T_max - ΔT4
+    ΔT3 ~ truncated(ρ.ΔT3, 0, T_trough_max)
+    if !(0 < ΔT3 < T_trough_max) Turing.@addlogprob!(-Inf); return nothing end
+    T_zero_max = T_trough_max - ΔT3
+    ΔT2 ~ truncated(ρ.ΔT2, 0, T_zero_max)
+    if !(0 < ΔT2 < T_zero_max) Turing.@addlogprob!(-Inf); return nothing end
     if isnan(T_fixed)
-        ΔT4_min = max(T_min - T_trough, 0)
-        ΔT4 ~ truncated(ρ.ΔT4, lower=ΔT4_min)
-        if ΔT4 ≤ ΔT4_min Turing.@addlogprob!(-Inf); return nothing end
-    else ΔT4 = T_fixed - T_trough end
+        T_peak_min = T_min - (ΔT2 + ΔT3 + ΔT4)
+        ΔT1 ~ truncated(ρ.ΔT1, lower=T_peak_min)
+        if ΔT1 ≤ T_peak_min Turing.@addlogprob!(-Inf); return nothing end
+    else ΔT1 = T_zero_max - Δ2 end
 
     ϵ_model_min, ϵ_model_max = max(ϵ_model_min, 0), max(ϵ_model_max, 0)
     ϵ1 ~ truncated(ρ.ϵ1, ϵ_model_min, ϵ_model_max)
@@ -128,7 +123,7 @@ function legacy_past(
         T_min=fix_T ? 0 : 1, T_fixed=fix_T ? 1 : NaN
     )
     proposal = (; default_proposal..., proposal...)
-    proposal = (; proposal..., T=fix_T ? NaN : proposal.T, ΔT4=fix_T ? NaN : proposal.ΔT4,
+    proposal = (; proposal..., T=fix_T ? NaN : proposal.T, ΔT1=fix_T ? NaN : proposal.ΔT1,
         c1=NaN, c2=NaN, c3=NaN, c4=NaN, ϵ2=NaN, ϵ3=NaN, ϵ4=NaN
     )
     sampler = get_sampler(Param; proposal...)
