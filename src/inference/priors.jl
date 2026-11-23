@@ -69,7 +69,7 @@ IndependentPrior(m::NamedTuple) = IndependentPrior(nothing, m, nothing)
 function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
     isnothing(p.marginals) &&
         throw(ArgumentError("the prior is unfitted: use fit(IndependentPrior(…), posteriors)."))
-    need = (coord_names(m.amplitudes)..., coord_names(m.times)..., :ϵ,
+    need = (coord_names(m.amplitudes)..., coord_names(m.times)..., _amplitude_name(m.residual)...,
         (m.shape isa FixedShape ? () : (:κ,))...)
     missing_keys = filter(k -> !haskey(p.marginals, k), need)
     isempty(missing_keys) || throw(ArgumentError("the prior lacks the coordinates \
@@ -77,6 +77,10 @@ function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
     _check_shapeprior(m.shape, get(p.marginals, :κ, nothing))
     return NamedTuple{need}(map(k -> p.marginals[k], need))
 end
+
+# The prior coordinate of the residual amplitude: sampled with a white residual, fixed with a GP.
+_amplitude_name(::WhiteResidual) = (:ϵ,)
+_amplitude_name(::GPResidual) = ()
 
 _check_shapeprior(::FixedShape, _) = nothing
 function _check_shapeprior(::ContinuousShape, d)
@@ -122,7 +126,8 @@ function _fit_waves(family, model, floor, waves)
     amps = _fit_coords(family, model.amplitudes, θs)
     times = _fit_coords(family, model.times, θs)
     κ = _fit_shape(model.shape, waves, θs, floor)
-    marg = (; amps..., times..., ϵ = fit(family, ϵs), κ...)
+    ϵ = model.residual isa WhiteResidual ? (ϵ = fit(family, ϵs),) : (;)
+    marg = (; amps..., times..., ϵ..., κ...)
     return IndependentPrior(family, marg, (; model, floor, draws = waves))
 end
 

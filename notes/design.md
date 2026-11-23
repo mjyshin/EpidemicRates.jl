@@ -389,6 +389,17 @@ test/{runtests, test_shape, test_transforms, test_inference, test_forecast, test
 - Keep l well below a phase duration (prior or bound) so f does not absorb the wave.
 - Next: correlated real-time error (full smoother covariance, or revision correlation from vintages) instead of
   diag(rate_std²), which overcounts correlated days.
+- Implemented: `WaveModel(; residual = GPResidual(kernel; ϵ, l))`, `fit(GPResidual(), posteriors)` (type-II ML via
+  Optim's Nelder-Mead at the posterior medians; refit and estimate again to refine), and `predict`/plots that
+  condition the residual per draw (fixed matrices, so no fit per draw) and integrate it into the log incidence by
+  the trapezoid rule on a grid of step min(1, l/4). The forecast peak of a trajectory is its highest point.
+- Chains start at the most probable of 20 prior draws: Turing's uniform(-2, 2) start puts durations at days, and
+  under the GP's peaked likelihood a poor start strands a chain (R-hat 2.4 on a test wave).
+- With a GP residual the posterior of the trough has a long tail (the residual can hide it), which mixes more slowly:
+  R-hat up to ~1.02 at 4 × 1000 draws on simulated waves. The rates must be smooth or carry their noise in
+  `rate_std`; white noise without `rate_std` makes the GP interpolate it.
+- On the data (2022-10-01): ψ refined to ϵ ≈ 0.0086, l ≈ 7.8 days; forecast peak 18 days after τ (90%: 7–34),
+  against 24 (19–31) for the white model; the settled trend peaked about 14 days after τ.
 
 ## 9. Migration plan and tests
 

@@ -13,7 +13,12 @@ function _bands(X, sig)
     return med, bands
 end
 
-_rates(post, t) = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
+# The rates of each draw at times `t`, including a GP residual conditioned on the wave's data.
+function _rates(post, t)
+    R = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
+    F = _residual_paths(Random.default_rng(), post.model.residual, post, t)
+    return isnothing(F) ? R : R .+ F
+end
 
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
 # end a draw would otherwise contribute a rate of zero.

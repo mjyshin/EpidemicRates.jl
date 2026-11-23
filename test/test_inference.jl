@@ -116,7 +116,7 @@ end
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
     curr = fit(WaveModel(; prior, ndraws = 500), CurrentWave(r, t); rng = Xoshiro(21))
-    @test curr.retcode === :Success
+    @test curr.stats.divergences ≤ 2 && maximum(filter(!isnan, collect(rhat(curr)))) ≤ 1.01
     @test all(>(30), curr[:T])
     @test covers(curr[:T_zero], 39)
 

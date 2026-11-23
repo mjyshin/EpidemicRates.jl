@@ -20,7 +20,7 @@ struct WaveForecast{P <: WavePosterior, F}
     nextwaves::Vector{Vector{Tuple{Float64, WaveParams{Float64}}}}
     rate::Matrix{Float64}
     log_incidence::Matrix{Float64}
-    offset::Vector{Float64}
+    peaks::Vector{Tuple{Float64, Float64}}
     observed::Union{Nothing, @NamedTuple{time::Float64, log_incidence::Float64}}
     inverse::F
 end
@@ -84,23 +84,61 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
     σ = _at(log_incidence_std, w, ta, :log_incidence_std)
     σ ≥ 0 || throw(DomainError(σ, "log_incidence_std must be non-negative."))
     next = _nextwave(nextwave, post)
+    g = _grid(post.model.residual, ta, t)
+    F = _residual_paths(rng, post.model.residual, post, g)
     D = length(post)
-    rate = Matrix{Float64}(undef, D, length(h))
+    rate = Matrix{Float64}(undef, D, length(t))
     logx = similar(rate)
-    offset = Vector{Float64}(undef, D)
+    peaks = Vector{Tuple{Float64, Float64}}(undef, D)
     nextwaves = Vector{Vector{Tuple{Float64, WaveParams{Float64}}}}(undef, D)
     for (d, θ) in enumerate(vec(post.draws))
-        offset[d] = μ + σ * randn(rng) - log_incidence(θ, ta)
-        nextwaves[d] = _following(rng, next, duration(θ), maximum(t))
-        for (j, tj) in enumerate(t)
-            rate[d, j] = growth_rate(θ, tj) + sum(((s, ν),) -> growth_rate(ν, tj - s), nextwaves[d];
-                init = 0.0)
-            logx[d, j] = offset[d] + log_incidence(θ, tj) +
-                         sum(((s, ν),) -> log_incidence(ν, tj - s), nextwaves[d]; init = 0.0)
+        offset = μ + σ * randn(rng) - log_incidence(θ, ta)
+        ν = nextwaves[d] = _following(rng, next, duration(θ), maximum(t))
+        if isnothing(F)
+            rate[d, :] = _mean_rate.(Ref(θ), Ref(ν), t)
+            logx[d, :] = offset .+ _mean_log_incidence.(Ref(θ), Ref(ν), t)
+            tz = inflections(θ).T_zero
+            peaks[d] = tz > ta ? (tz, offset + log_incidence(θ, tz)) : (NaN, -Inf)
+        else
+            f = view(F, d, :)
+            r = _mean_rate.(Ref(θ), Ref(ν), g) .+ f
+            lx = offset .+ _mean_log_incidence.(Ref(θ), Ref(ν), g) .+ _cumtrapz(g, f)
+            j = searchsortedfirst.(Ref(g), t)
+            rate[d, :], logx[d, :] = r[j], lx[j]
+            peaks[d] = _trajectory_peak(θ, g, r, lx)
         end
     end
     observed = _observed(log_incidence_mean, w)
-    return WaveForecast(post, h, t, ta, nextwaves, rate, logx, offset, observed, inverse)
+    return WaveForecast(post, h, t, ta, nextwaves, rate, logx, peaks, observed, inverse)
+end
+
+_mean_rate(θ, ν, s) = growth_rate(θ, s) + sum(((a, η),) -> growth_rate(η, s - a), ν; init = 0.0)
+function _mean_log_incidence(θ, ν, s)
+    return log_incidence(θ, s) + sum(((a, η),) -> log_incidence(η, s - a), ν; init = 0.0)
+end
+
+# The times at which a GP residual is drawn: the forecast times, and a grid from the start fine enough to
+# integrate it.
+_grid(::WhiteResidual, _, _) = nothing
+function _grid(r::GPResidual, ta, t)
+    δ = min(1.0, r.l / 4)
+    return sort!(unique!([collect(range(ta, maximum(t); length = ceil(Int, (maximum(t) - ta) / δ) + 1)); t]))
+end
+
+# The incidence peak of a trajectory: its highest point on the grid, unless that is the grid's start (the
+# peak came before the forecast) or end, where the residual has died out and the wave's own zero crossing
+# is the peak if it lies beyond.
+function _trajectory_peak(θ, g, r, lx)
+    k = argmax(lx)
+    if k == length(g)
+        tz = inflections(θ).T_zero
+        tz > last(g) && return (tz, last(lx) + log_incidence(θ, tz) - log_incidence(θ, last(g)))
+        return (NaN, -Inf)
+    end
+    k == 1 && return (NaN, -Inf)
+    j = r[k] > 0 ? k : k - 1                        # the rate crosses zero between g[j] and g[j + 1]
+    u = clamp(r[j] / (r[j] - r[j + 1]), 0, 1)
+    return (g[j] + u * (g[j + 1] - g[j]), lx[j] + u * (lx[j + 1] - lx[j]))
 end
 
 # A vector is aligned to the wave's last observations; a number is the value at the start `ta`.
@@ -174,20 +212,19 @@ end
     incidence_peak(fc::WaveForecast)
 
 Return draws of the `time` (on the wave clock) and `value` of the incidence peak of the current wave.
-A draw whose rate crosses zero after the start of the forecast peaks there; otherwise, or if the
-observed peak is higher, the peak is the observed one, given by a vector `log_incidence_mean` to
+A draw whose rate crosses zero downwards after the start of the forecast peaks there (with a
+[`GPResidual`](@ref), the rate including the residual); otherwise, or if the observed peak is higher, the
+peak is the observed one, given by a vector `log_incidence_mean` to
 [`predict`](@ref) (and `NaN` without it).
 """
 function incidence_peak(fc::WaveForecast)
-    ta, obs = fc.anchor, fc.observed
-    n = length(fc.offset)
+    obs = fc.observed
+    n = length(fc.peaks)
     time, value = fill(NaN, n), fill(NaN, n)
-    for (d, θ) in enumerate(vec(fc.posterior.draws))
-        tz = inflections(θ).T_zero
-        lz = tz > ta ? fc.offset[d] + log_incidence(θ, tz) : -Inf
+    for (d, (tz, lz)) in enumerate(fc.peaks)
         if !isnothing(obs) && obs.log_incidence ≥ lz
             time[d], value[d] = obs.time, fc.inverse(obs.log_incidence)
-        elseif tz > ta
+        elseif !isnan(tz)
             time[d], value[d] = tz, fc.inverse(lz)
         end
     end
