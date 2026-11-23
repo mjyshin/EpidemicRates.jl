@@ -106,7 +106,7 @@ end
 _discrete(s::FixedShape, _) = ([s.κ], [0.0])
 _discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
 
-# The rates are r_i ~ Normal(r(t_i; θ) + bias_i, ϵ² + σ_i²). A discrete κ is summed out; `lw` keeps the
+# The rates are r_i ~ Normal(r(t_i; θ) + rate_bias_i, ϵ² + rate_std_i²). A discrete κ is summed out; `lw` keeps the
 # log posterior weight of each κ given the other parameters.
 @model function _wavemodel(w::AbstractWave, m, p::NamedTuple)
     a ~ to_submodel(_magnitude(m.amplitudes, p), false)

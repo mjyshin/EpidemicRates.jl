@@ -375,6 +375,21 @@ test/{runtests, test_shape, test_transforms, test_inference, test_forecast, test
    - A conformal calibration of the scale: the quantile of |r^(τ) − r^(τ+H) − μ|/σ̂ at each lag, divided by z_{1−α/2}.
      This gives an "equivalent sd".
 
+### 8.6 GP residual: decisions (2026-11-23)
+
+- Model: rate_mean_i = r(t_i; θ) + f(t_i) + e_i, f ~ GP(0, ϵ² k_l) (Matérn-5/2), e_i ~ N(rate_bias_i, rate_std_i²).
+- Names: ϵ is the residual amplitude in both models (white: iid sd; GP: marginal sd), l the lengthscale; the white
+  model is the l → 0 limit. σ is not used, to keep it apart from `rate_std`.
+- No separate white-noise parameter in the GP model: the rates are smoothed, so all misfit is smooth (type-II ML
+  sent it to ~1e-7). A fixed jitter keeps the Cholesky stable when `rate_std` is 0.
+- ψ = (ϵ, l) by type-II ML pooled over past waves, iterated once on the GP fits' residuals, then fixed; the
+  covariance is factorised once per wave, so NUTS samples θ only. Prototype (scratchpad gp_proto.jl, 2022-10-01
+  vintage): ϵ ≈ 0.0078, l ≈ 6.1 days; current fit 0.5 s (white 0.4 s), past[2] 1.7 s (0.7 s); 90% forecast bands
+  covered the settled trend at 10-15/22/29 where the white model's did not.
+- Keep l well below a phase duration (prior or bound) so f does not absorb the wave.
+- Next: correlated real-time error (full smoother covariance, or revision correlation from vintages) instead of
+  diag(rate_std²), which overcounts correlated days.
+
 ## 9. Migration plan and tests
 
 0. **Freeze golden outputs before any rewrite:**

@@ -14,8 +14,8 @@ abstract type AbstractWave end
 A past wave, finished by the analysis date, so its duration `T` is observed: growth rates `rate_mean` at
 times `t ∈ [0, T]`. A fit conditions on `T`.
 
-- `rate_std`: the revision standard deviation of each rate, a number or a vector (σ in the model).
-- `rate_bias`: the revision bias of each rate, `E[r_real-time - r_settled]`.
+- `rate_std`: the real-time (revision) standard deviation of each rate, a number or a vector.
+- `rate_bias`: the real-time (revision) bias of each rate, `E[r_real-time - r_settled]`.
 - `start`: the absolute time of `t = 0` (a number or a `Date`), used to date forecasts.
 - `i`: the positions of the observations in the series the wave was cut from, by [`segment`](@ref), to
   slice other series aligned with it, e.g. `trend_std[w.i]`.
