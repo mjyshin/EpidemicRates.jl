@@ -37,7 +37,8 @@ struct PastWave{S} <: AbstractWave
 end
 
 """
-    CurrentWave(rate_mean, t; tlast = last(t), rate_std = 0, rate_bias = 0, start = 0.0, i = 1:length(rate_mean))
+    CurrentWave(rate_mean, t; tlast = last(t), rate_std = 0, rate_bias = 0, start = 0.0,
+                i = 1:length(rate_mean))
 
 The current wave, still in progress at the analysis date `tlast`, so its duration is only known to exceed
 `tlast`; a fit censors `T` there. Use it for any wave whose end is not observed. Keywords as in
@@ -51,7 +52,8 @@ struct CurrentWave{S} <: AbstractWave
     tlast::Float64
     start::S
     i::UnitRange{Int}
-    function CurrentWave(r, t; tlast::Real = last(t), rate_std = 0, rate_bias = 0, start = 0.0, i = 1:length(r))
+    function CurrentWave(r, t; tlast::Real = last(t), rate_std = 0, rate_bias = 0, start = 0.0,
+            i = 1:length(r))
         t, r, rate_std, rate_bias, i = _check_series(t, r, rate_std, rate_bias, i)
         last(t) ≤ tlast || throw(ArgumentError("tlast = $tlast precedes the last time $(last(t))."))
         return new{typeof(start)}(t, r, rate_std, rate_bias, tlast, start, i)
@@ -79,7 +81,8 @@ function _check_series(t, r, rate_std, rate_bias, i)
     rate_std = _fill(rate_std, n, :rate_std)
     all(≥(0), rate_std) || throw(DomainError(rate_std, "rate_std must be non-negative."))
     length(i) == n || throw(DimensionMismatch("i has $(length(i)) entries; expected $n."))
-    return collect(Float64, t), collect(Float64, r), rate_std, _fill(rate_bias, n, :rate_bias), UnitRange{Int}(i)
+    rate_bias = _fill(rate_bias, n, :rate_bias)
+    return collect(Float64, t), collect(Float64, r), rate_std, rate_bias, UnitRange{Int}(i)
 end
 
 _fill(x::Real, n, _) = fill(Float64(x), n)

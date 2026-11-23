@@ -62,7 +62,8 @@ end
 @testset "rate_std is aligned to the end of the series" begin
     r = series(181)
     waves = segment(r; rate_std = [0.001, 0.002, 0.003])
-    @test all(==(0.001), waves.past[1].rate_std) && waves.current.rate_std[(end - 2):end] == [0.001, 0.002, 0.003]
+    @test all(==(0.001), waves.past[1].rate_std)
+    @test waves.current.rate_std[(end - 2):end] == [0.001, 0.002, 0.003]
     @test all(==(0.001), waves.current.rate_std[1:(end - 3)])
     @test all(==(0.004), segment(r; rate_std = 0.004).current.rate_std)
     s = collect(range(0.001, 0.01; length = 181))

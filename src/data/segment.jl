@@ -32,9 +32,9 @@ end
 """
     segment(rate_mean, t = 1:length(rate_mean); rate_std = 0, min_duration = 0, starts = nothing)
 
-Split a growth-rate series `rate_mean` observed at times `t` into waves at the minima of the log incidence: the
-times where `r` crosses zero upwards, interpolated linearly between observations. Return a
-[`Waves`](@ref) of the past waves between consecutive starts and the current wave after the
+Split a growth-rate series `rate_mean` observed at times `t` into waves at the minima of the log
+incidence: the times where the rate crosses zero upwards, interpolated linearly between observations.
+Return a [`Waves`](@ref) of the past waves between consecutive starts and the current wave after the
 last; observations before the first start are dropped.
 
 - `t`: increasing numeric times, by default the indices; give them when observations are missing.
