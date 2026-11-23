@@ -70,7 +70,7 @@ end
         T_peak_min = T_min - (ΔT2 + ΔT3 + ΔT4)
         ΔT1 ~ truncated(ρ.ΔT1, lower=T_peak_min)
         if ΔT1 ≤ T_peak_min Turing.@addlogprob!(-Inf); return nothing end
-    else ΔT1 = T_zero_max - Δ2 end
+    else ΔT1 = T_zero_max - ΔT2 end
 
     ϵ_model_min, ϵ_model_max = max(ϵ_model_min, 0), max(ϵ_model_max, 0)
     ϵ1 ~ truncated(ρ.ϵ1, ϵ_model_min, ϵ_model_max)
