@@ -12,6 +12,7 @@ using SciMLPublic: @public
 using Statistics: Statistics, mean, median, quantile, std
 using StatsBase: StatsBase, summarystats
 using Turing: MCMCSerial, MCMCThreads, NUTS, sample
+using StatsAPI: StatsAPI, predict
 import StatsAPI: fit
 
 ## Source ##
@@ -28,9 +29,11 @@ include("inference/priors.jl")
 include("inference/models.jl")
 include("inference/fit.jl")
 
+include("forecast.jl")
+
 ## Exports ##
 
-export fit, mean, median, rhat, ess, summarystats
+export fit, predict, mean, median, quantile, rhat, ess, summarystats
 export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough, incidence_peak
 export growth_rate, log_incidence, incidence
 export FixedShape, DiscreteShape, ContinuousShape
@@ -38,6 +41,7 @@ export Durations, InflectionTimes, Fractions, Amplitudes, Areas
 export PastWave, CurrentWave, Waves, segment
 export DefaultPrior, IndependentPrior
 export WaveModel, WavePosterior, turing_model, shape_weights
+export WaveForecast
 export NUTS
 
 @public AbstractShapeSpec, AbstractAmplitudeParametrisation, AbstractTimeParametrisation,

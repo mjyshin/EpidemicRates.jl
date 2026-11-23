@@ -18,6 +18,8 @@ end
 Sample the posterior of the wave's shape with `model.nchains` chains of `model.ndraws` draws (threaded
 when Julia has several threads) and return a [`WavePosterior`](@ref). For a [`DiscreteShape`](@ref),
 each draw's `κ` is drawn from its conditional weights.
+
+Fit several waves by broadcasting, `fit.(model, waves.past)`; a model and a wave broadcast as scalars.
 """
 function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rng(),
         progress::Bool = false)

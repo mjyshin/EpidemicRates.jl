@@ -92,6 +92,7 @@ function _fill(x::AbstractVector, n, name)
 end
 
 Base.length(w::AbstractWave) = length(w.t)
+Base.broadcastable(w::AbstractWave) = Ref(w)
 
 function Base.show(io::IO, w::PastWave)
     print(io, "PastWave(", length(w), " rates, T = ", w.T, ", start = ", w.start, ")")

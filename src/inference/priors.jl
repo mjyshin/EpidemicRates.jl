@@ -54,14 +54,17 @@ _default_shape(s::ContinuousShape) = (κ = Uniform(s.lower, s.upper),)
     IndependentPrior(marginals::NamedTuple)
 
 Product prior over the coordinates. Construct it unfitted and fit it to past waves with
-`fit(IndependentPrior(family), posteriors)`, or give the marginals directly.
+`fit(IndependentPrior(family), posteriors)`, or give the marginals directly. A fitted prior keeps the
+thinned draws of each wave it was fitted to, so that a wave can be added later, as [`predict`](@ref)
+does with the current wave.
 """
-struct IndependentPrior{F, M <: Union{Nothing, NamedTuple}} <: AbstractWavePrior
+struct IndependentPrior{F, M <: Union{Nothing, NamedTuple}, D} <: AbstractWavePrior
     family::F
     marginals::M
+    waves::D
 end
-IndependentPrior(family = LogNormal) = IndependentPrior(family, nothing)
-IndependentPrior(m::NamedTuple) = IndependentPrior(nothing, m)
+IndependentPrior(family = LogNormal) = IndependentPrior(family, nothing, nothing)
+IndependentPrior(m::NamedTuple) = IndependentPrior(nothing, m, nothing)
 
 function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
     isnothing(p.marginals) &&
@@ -104,13 +107,30 @@ function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior};
         model::WaveModel = first(posts).model, floor::Real = 1e-3)
     isnothing(p.family) && throw(ArgumentError("give a distribution family to fit."))
     isempty(posts) && throw(ArgumentError("no posteriors to fit the prior to."))
-    n = minimum(length, posts)
-    θs = reduce(vcat, [vec(post.draws)[round.(Int, range(1, length(post), n))] for post in posts])
-    ϵs = reduce(vcat, [vec(post.ϵ)[round.(Int, range(1, length(post), n))] for post in posts])
-    amps = _fit_coords(p.family, model.amplitudes, θs)
-    times = _fit_coords(p.family, model.times, θs)
-    κ = _fit_shape(model.shape, posts, θs, floor)
-    return IndependentPrior(p.family, (; amps..., times..., ϵ = fit(p.family, ϵs), κ...))
+    return _fit_waves(p.family, model, floor, map(_thin, posts))
+end
+
+# The draws of one wave that a prior is fitted to.
+_thin(post::WavePosterior) = (θ = vec(post.draws), ϵ = vec(post.ϵ), weights = post.shape_weights)
+
+function _fit_waves(family, model, floor, waves)
+    n = minimum(w -> length(w.θ), waves)
+    thin(x) = x[round.(Int, range(1, length(x), n))]
+    waves = map(w -> (θ = thin(w.θ), ϵ = thin(w.ϵ), weights = w.weights), waves)
+    θs = reduce(vcat, [w.θ for w in waves])
+    ϵs = reduce(vcat, [w.ϵ for w in waves])
+    amps = _fit_coords(family, model.amplitudes, θs)
+    times = _fit_coords(family, model.times, θs)
+    κ = _fit_shape(model.shape, waves, θs, floor)
+    marg = (; amps..., times..., ϵ = fit(family, ϵs), κ...)
+    return IndependentPrior(family, marg, (; model, floor, draws = waves))
+end
+
+# The prior refitted with one more wave, if it was fitted to waves; otherwise the prior itself.
+_with_wave(p::AbstractWavePrior, _) = p
+function _with_wave(p::IndependentPrior, post::WavePosterior)
+    isnothing(p.waves) && return p
+    return _fit_waves(p.family, p.waves.model, p.waves.floor, [p.waves.draws; _thin(post)])
 end
 
 function _fit_coords(family, param, θs)
@@ -127,9 +147,9 @@ function _fit_shape(s::ContinuousShape, _, θs, _)
     u = [clamp((θ.κ - s.lower) / w, eps(), 1 - eps()) for θ in θs]
     return (κ = s.lower + w * fit(Beta, u),)
 end
-function _fit_shape(s::DiscreteShape, posts, _, floor)
-    all(post -> !isnothing(post.shape_weights) && length(post.shape_weights) == length(s.κ), posts) ||
+function _fit_shape(s::DiscreteShape, waves, _, floor)
+    all(w -> !isnothing(w.weights) && length(w.weights) == length(s.κ), waves) ||
         throw(ArgumentError("the posteriors were fitted with different values of κ."))
-    w = max.(mean(post.shape_weights for post in posts), floor)
+    w = max.(mean(w.weights for w in waves), floor)
     return (κ = Categorical(w ./ sum(w)),)
 end

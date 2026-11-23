@@ -51,6 +51,8 @@ struct WaveModel{K <: AbstractShapeSpec, T <: AbstractTimeParametrisation,
     end
 end
 
+Base.broadcastable(m::WaveModel) = Ref(m)
+
 function WaveModel(m::WaveModel; shape = m.shape, times = m.times, amplitudes = m.amplitudes,
         prior = m.prior, sampler = m.sampler, ndraws = m.ndraws, nchains = m.nchains)
     return WaveModel(; shape, times, amplitudes, prior, sampler, ndraws, nchains)
