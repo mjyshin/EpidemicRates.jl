@@ -33,7 +33,7 @@ export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough, i
 export growth_rate, log_incidence, incidence
 export FourPhase, FixedShape, ShapeGrid, ContinuousShape
 export Durations, InflectionTimes, Fractions, Amplitudes, Areas
-export CompleteWave, OngoingWave, WaveHistory, segment
+export PastWave, CurrentWave, Waves, segment
 export DefaultPrior, IndependentPrior
 export WaveModel, WavePosterior, turing_model, fit_info, shape_weights
 export NUTS

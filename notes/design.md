@@ -105,7 +105,7 @@ FourPhase(; κ, times, amplitudes)
   κ          :: FixedShape(κ) | ShapeGrid(κs) | ContinuousShape(lo, hi)   (a number means FixedShape)
   times      :: Durations() | InflectionTimes() | Fractions()                     (AbstractTimeParametrisation)
   amplitudes :: Amplitudes() | Areas()                                      (AbstractAmplitudeParametrisation)
-CompleteWave, OngoingWave   # (t, r, σ, bias) on the wave clock; T known vs censored at tlast
+PastWave, CurrentWave   # (t, r, σ, bias) on the wave clock; T known vs censored at tlast
 DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, shape, wave) → NamedTuple
 WaveModel(shape; prior, sampler, ndraws, nchains)
 WavePosterior               # draws::Vector{WaveParams}, ϵ, shape_weights, chain, info (fit_info)
@@ -130,14 +130,14 @@ The prior lives in the coordinates of the chosen parametrisation (E1 compares th
 - **`Areas`:** rise, fall.
 - **Always:** ϵ, and κ unless it is fixed.
 
-Complete and ongoing waves use the same coordinates, so a prior fitted to past waves transfers unchanged.
+Complete and current waves use the same coordinates, so a prior fitted to past waves transfers unchanged.
 
 Every parametrisation enforces its order and the data in the same way, in `inference/models.jl`:
 - **Truncation.** Each coordinate is drawn from its marginal, truncated to the region allowed by the order of
   the inflections and the observed T.
 - **Restoring the mass.** The truncated mass is added back, so the joint is the product prior restricted to
   that region.
-- **The ongoing wave's last coordinate.** This is Δ₄, or T. It is censored at T > tlast with a **non-centred**
+- **The current wave's last coordinate.** This is Δ₄, or T. It is censored at T > tlast with a **non-centred**
   draw: u ~ U(0, 1) is mapped through the quantile function onto (L, ∞), and log S(L) is added.
   - This coordinate is prior-dominated, because the tail of the wave is unobserved.
   - A centred truncated draw pinned near a moving L diverged in 1 draw out of 2000, about 0.05%. The
@@ -172,7 +172,7 @@ implemented without strong shrinkage (LKJ), and then only inside the hierarchica
 
 ## 5. Inference
 
-**Core: one Turing `@model` per data type (`CompleteWave`, `OngoingWave`), with named variables.** This
+**Core: one Turing `@model` per data type (`PastWave`, `CurrentWave`), with named variables.** This
 replaces the "zoo" of the current code (TimeParam/DeltaParam × legacy/new × past/current):
 - What varies between configurations is passed in as objects (shape, time parametrisation, prior), not as copies
   of the model.
@@ -216,9 +216,9 @@ bias(rev, :r, 0:30); std(rev, :logx, 0:30)
 rev = fit(EmpiricalRevision(; combine = :smoother), v; upto = τ)   # add the smoother's own σ² when it has one (E3)
 
 ## 3. Waves at vintage τ ##
-hist = segment(r; min_duration = 40)                # or segment(t, r) for gaps; or starts = [...]
-hist.complete; hist.ongoing; hist.starts; hist.indices   # waves carry σ = 0
-w = OngoingWave(hist.ongoing; σ = σr[last(hist.indices)])   # add the revision error afterwards
+waves = segment(r; min_duration = 40)                # or segment(r, t) for gaps; or starts = [...]
+waves.past; waves.current; waves.starts; waves.indices   # waves carry σ = 0
+w = CurrentWave(waves.current; σ = σr[last(waves.indices)])   # add the revision error afterwards
 
 ## 4. Shape and parameters ##
 shape = FourPhase(;
@@ -237,9 +237,9 @@ model = WaveModel(shape;
     fixed    = (;),                          # e.g. (; δ = 0.0) once the start shift exists (§8.2)
     sampler  = NUTS(0.8), ndraws = 2000, nchains = 4,
 )
-past  = [fit(model, w) for w in hist.complete]          # WavePosterior each; T known
+past  = [fit(model, w) for w in waves.past]          # WavePosterior each; T known
 prior = fit(IndependentPrior(LogNormal), past)          # pooled draws → marginals on the canonical space
-post  = fit(WaveModel(model; prior), hist.ongoing)      # censoring "not ended" handled by the data type
+post  = fit(WaveModel(model; prior), waves.current)      # censoring "not ended" handled by the data type
 post  = fit(model, w; method = MAP())                   # point estimate via maximum_a_posteriori
 
 fit_info(post)                                # retcode, R-hat, ESS (bulk/tail), divergences
@@ -262,7 +262,7 @@ bt = backtest(model, v; τs, horizons = 1:14, revision = EmpiricalRevision(; hor
 summary(bt)                                  # mean WIS per horizon, coverage before/after peak, peak errors
 
 ## 8. Plotting (RecipesBase) ##
-plot(hist); plot(post); plot(fc; truth)
+plot(waves); plot(post); plot(fc; truth)
 ```
 
 Exports are the functions and concrete types above. The abstract types `AbstractWavePrior`,
@@ -296,10 +296,10 @@ src/common.jl                # validation, show helpers
 src/shape.jl                 # FourPhase, g_κ, growth_rate, log_incidence, incidence, inflections
 src/params.jl                # WaveParams, accessors, show
 src/transforms.jl            # z ↔ y bijections + log-Jacobians per data type
-src/data/waves.jl            # CompleteWave, OngoingWave, WaveHistory, segment
+src/data/waves.jl            # PastWave, CurrentWave, Waves, segment
 src/data/revision.jl         # EmpiricalRevision for log x and r (port of EndemicWaves.rte, with bias)
 src/inference/priors.jl      # AbstractWavePrior, Default/Paper/IndependentPrior, fit(prior, posteriors)
-src/inference/models.jl      # the two Turing @models (CompleteWave, OngoingWave)
+src/inference/models.jl      # the two Turing @models (PastWave, CurrentWave)
 src/inference/timeparams.jl  # AbstractTimeParametrisation: inflections(p, y) (E1)
 src/inference/fit.jl         # WaveModel, fit, WavePosterior, fit_info
 src/forecast.jl              # WaveForecast, predict, peak statistics
@@ -373,10 +373,10 @@ test/{runtests, test_shape, test_transforms, test_inference, test_forecast, test
    - the reflection rule;
    - z ↔ y round trips;
    - ForwardDiff against finite-difference gradients.
-2. **`CompleteWave` fit with `DefaultPrior`:**
+2. **`PastWave` fit with `DefaultPrior`:**
    - a regression test against the legacy posterior under an identical prior;
    - ≥ 4 chains, with R-hat and divergence counts.
-3. **`OngoingWave` with the censoring map:** simulation-based calibration, and comparison with rejection sampling.
+3. **`CurrentWave` with the censoring map:** simulation-based calibration, and comparison with rejection sampling.
 4. **Priors:** `IndependentPrior`; compare with the frozen Table 1/Fig. 6 as a sanity check.
 5. **Data layer:**
    - port `segment` from EndemicWaves `get_waves`, including the fractional start offset `n0`, the minimum-separation
@@ -489,7 +489,7 @@ method), so it no longer needs a copy of the model.
 ## 11. Rev-1 mistakes corrected by review (do not reintroduce)
 
 - **Inverse-CDF censoring map.** It omitted the survival factor, so the posterior was wrong.
-- **Two different z-spaces** for complete and ongoing waves, so the prior did not transfer between them.
+- **Two different z-spaces** for complete and current waves, so the prior did not transfer between them.
 - **Turing warm starts.** `initial_state` silently samples the previous posterior.
 - **The claim that inflection medians need z-space.** Element-wise medians of ordered variables are always ordered.
 - **SineBlend on [−1, 1].** It has a kink at κ = 0, and its link degenerates at the paper's boundary value κ = 1.
@@ -500,7 +500,7 @@ method), so it no longer needs a copy of the model.
 ## 12. Implementation status
 
 **Phase 1 (2026-11-23).** Shape, parameters, the three time parametrisations, the two amplitude
-parametrisations, the shape grid / fixed / continuous κ, complete and ongoing waves, `DefaultPrior`,
+parametrisations, the shape grid / fixed / continuous κ, complete and current waves, `DefaultPrior`,
 `IndependentPrior` (fitted to pooled past-wave draws), the Turing models, `fit`, and `WavePosterior`
 (`fit_info`, `shape_weights`, `median`, indexing).
 
@@ -512,7 +512,7 @@ parametrisations, the shape grid / fixed / continuous κ, complete and ongoing w
 - censoring against rejection sampling, and conditioning on an observed T against importance sampling, for every
   parametrisation;
 - recovery of a synthetic wave;
-- the prior hand-off to an ongoing wave;
+- the prior hand-off to an current wave;
 - Aqua and ExplicitImports.
 
 **Bugs the tests found and fixed:**

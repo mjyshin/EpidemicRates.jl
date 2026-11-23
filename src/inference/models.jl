@@ -2,7 +2,7 @@
 
 # Each parametrisation draws its coordinates from their marginals truncated to the region that the order
 # of the inflection times and the data allow, then adds back the truncated mass. The joint is then the
-# product prior restricted to that region, and an ongoing wave is censored at `tlast`. See
+# product prior restricted to that region, and an current wave is censored at `tlast`. See
 # test/test_inference.jl "censoring".
 
 # Keep a truncation interval valid when a draw sits at its bound in floating point.
@@ -19,7 +19,7 @@ function _censored(d, L, u)
     return quantile(d, min(-expm1(lS + log1p(-u)), prevfloat(1.0))), lS
 end
 
-@model function _timing(::Durations, p, w::CompleteWave)
+@model function _timing(::Durations, p, w::PastWave)
     T = w.T
     Δ1 ~ truncated(p.Δ1; upper = T)
     Δ2 ~ truncated(p.Δ2; upper = _gap(T, Δ1))
@@ -30,7 +30,7 @@ end
     return (Δ1, Δ2, Δ3, Δ4)
 end
 
-@model function _timing(::Durations, p, w::OngoingWave)
+@model function _timing(::Durations, p, w::CurrentWave)
     Δ1 ~ p.Δ1
     Δ2 ~ p.Δ2
     Δ3 ~ p.Δ3
@@ -40,7 +40,7 @@ end
     return (Δ1, Δ2, Δ3, Δ4)
 end
 
-@model function _timing(::InflectionTimes, p, w::CompleteWave)
+@model function _timing(::InflectionTimes, p, w::PastWave)
     T = w.T
     T_peak ~ truncated(p.T_peak; upper = T)
     lo_zero = _below(T_peak, T)
@@ -52,7 +52,7 @@ end
     return (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)
 end
 
-@model function _timing(::InflectionTimes, p, w::OngoingWave)
+@model function _timing(::InflectionTimes, p, w::CurrentWave)
     T_peak ~ p.T_peak
     T_zero ~ truncated(p.T_zero; lower = T_peak)
     T_trough ~ truncated(p.T_trough; lower = T_zero)
@@ -62,14 +62,14 @@ end
     return (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)
 end
 
-@model function _timing(::Fractions, p, w::CompleteWave)
+@model function _timing(::Fractions, p, w::PastWave)
     fractions ~ p.fractions
     T = w.T
     @addlogprob! (; loglikelihood = logpdf(p.T, T))
     return (T * fractions[1], T * fractions[2], T * fractions[3], T * fractions[4])
 end
 
-@model function _timing(::Fractions, p, w::OngoingWave)
+@model function _timing(::Fractions, p, w::CurrentWave)
     fractions ~ p.fractions
     u_T ~ Uniform(0, 1)
     T, lS = _censored(p.T, w.tlast, u_T)

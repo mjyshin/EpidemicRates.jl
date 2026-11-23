@@ -1,53 +1,51 @@
 ## Segmentation ##
 
 """
-    WaveHistory
+    Waves
 
 The waves of one series, from [`segment`](@ref):
 
-- `complete::Vector{CompleteWave}`: the finished waves, oldest first;
-- `ongoing::OngoingWave`: the wave in progress at the end of the series;
+- `past::Vector{PastWave}`: the finished waves, oldest first;
+- `current::CurrentWave`: the wave in progress at the end of the series;
 - `starts`: the start time of every wave, in the units of the input times;
-- `indices`: the positions in the input series of the observations of every wave, the ongoing one last,
+- `indices`: the positions in the input series of the observations of every wave, the current one last,
   to slice other series aligned with it.
 
 The waves are on the wave clock, `t = 0` at the start, and carry no revision error; add it with, e.g.,
-`OngoingWave(h.ongoing; σ)`.
+`CurrentWave(waves.current; σ)`.
 """
-struct WaveHistory{C <: CompleteWave, O <: OngoingWave}
-    complete::Vector{C}
-    ongoing::O
+struct Waves{P <: PastWave, C <: CurrentWave}
+    past::Vector{P}
+    current::C
     starts::Vector{Float64}
     indices::Vector{UnitRange{Int}}
 end
 
-Base.length(h::WaveHistory) = length(h.complete) + 1
+Base.length(waves::Waves) = length(waves.past) + 1
 
-function Base.show(io::IO, ::MIME"text/plain", h::WaveHistory)
-    println(io, "WaveHistory with ", length(h.complete), " complete waves and an ongoing wave")
-    for w in h.complete
+function Base.show(io::IO, ::MIME"text/plain", waves::Waves)
+    println(io, "Waves with ", length(waves.past), " past waves and a current wave")
+    for w in waves.past
         println(io, "  ", w)
     end
-    print(io, "  ", h.ongoing)
+    print(io, "  ", waves.current)
 end
 
 """
-    segment([t,] r; min_duration = 0, starts = nothing)
+    segment(r, t = 1:length(r); min_duration = 0, starts = nothing)
 
 Split a growth-rate series `r` observed at times `t` into waves at the minima of the log incidence: the
 times where `r` crosses zero upwards, interpolated linearly between observations. Return a
-[`WaveHistory`](@ref) of the complete waves between consecutive starts and the ongoing wave after the
+[`Waves`](@ref) of the past waves between consecutive starts and the current wave after the
 last; observations before the first start are dropped.
 
-- `t`: increasing numeric times, by default the indices `1:length(r)`; give them when observations are
-  missing.
+- `t`: increasing numeric times, by default the indices; give them when observations are missing. Note
+  the order, rates first, unlike [`PastWave`](@ref)`(t, r)`.
 - `min_duration`: starts closer than this are merged by keeping the deepest minimum of the log incidence,
   the integral of `r`.
 - `starts`: the wave starts themselves, in the units of `t`, in place of the zero crossings.
 """
-segment(r::AbstractVector{<:Real}; kwargs...) = segment(1:length(r), r; kwargs...)
-
-function segment(t::AbstractVector{<:Real}, r::AbstractVector{<:Real}; min_duration::Real = 0,
+function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length(r); min_duration::Real = 0,
         starts = nothing)
     n = length(r)
     n ≥ 2 || throw(ArgumentError("a series needs at least two observations."))
@@ -65,13 +63,13 @@ function segment(t::AbstractVector{<:Real}, r::AbstractVector{<:Real}; min_durat
     isempty(s) && throw(ArgumentError("no wave start found in the series."))
     first_index = [searchsortedfirst(t, x) for x in s]
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n) for k in eachindex(s)]
-    complete = map(1:(length(s) - 1)) do k
+    past = map(1:(length(s) - 1)) do k
         i = indices[k]
-        CompleteWave(t[i] .- s[k], r[i]; T = s[k + 1] - s[k], start = s[k])
+        PastWave(t[i] .- s[k], r[i]; T = s[k + 1] - s[k], start = s[k])
     end
     i = last(indices)
-    ongoing = OngoingWave(t[i] .- last(s), r[i]; tlast = last(t) - last(s), start = last(s))
-    return WaveHistory(complete, ongoing, s, indices)
+    current = CurrentWave(t[i] .- last(s), r[i]; tlast = last(t) - last(s), start = last(s))
+    return Waves(past, current, s, indices)
 end
 
 function _upcrossings(t, r)

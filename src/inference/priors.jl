@@ -14,7 +14,7 @@ abstract type AbstractWavePrior end
 
 Weakly informative prior scaled by the data: log-normal amplitudes centred on half the range of the
 rates, durations centred on equal phases, all with log-scale standard deviation `spread`. A
-[`CompleteWave`](@ref) sets the duration scale; an [`OngoingWave`](@ref) needs `duration`.
+[`PastWave`](@ref) sets the duration scale; an [`CurrentWave`](@ref) needs `duration`.
 """
 struct DefaultPrior <: AbstractWavePrior
     duration::Union{Nothing, Float64}
@@ -27,9 +27,9 @@ struct DefaultPrior <: AbstractWavePrior
     end
 end
 
-_durationscale(p::DefaultPrior, w::CompleteWave) = something(p.duration, w.T)
-function _durationscale(p::DefaultPrior, ::OngoingWave)
-    isnothing(p.duration) && throw(ArgumentError("an ongoing wave has no duration to scale \
+_durationscale(p::DefaultPrior, w::PastWave) = something(p.duration, w.T)
+function _durationscale(p::DefaultPrior, ::CurrentWave)
+    isnothing(p.duration) && throw(ArgumentError("an current wave has no duration to scale \
         DefaultPrior: fit a prior to past waves or give DefaultPrior(duration = …)."))
     return p.duration
 end
