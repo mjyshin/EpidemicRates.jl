@@ -79,7 +79,7 @@ end
 Return the `(time, value)` of the incidence peak, which is at the zero crossing `T_zero` of the rate.
 """
 function incidence_peak(θ::WaveParams; anchor = (0, 1))
-    t = knots(θ).T_zero
+    t = inflections(θ).T_zero
     return (time = t, value = incidence(θ, t; anchor))
 end
 
@@ -172,7 +172,7 @@ coord_names(::Areas) = (:rise, :fall)
 
 coords(::Amplitudes, θ::WaveParams) = (A_peak = θ.A_peak, A_trough = θ.A_trough)
 function coords(::Areas, θ::WaveParams)
-    k = knots(θ)
+    k = inflections(θ)
     R_zero = log_incidence(θ, k.T_zero)
     return (rise = R_zero, fall = R_zero - log_incidence(θ, k.T))
 end
@@ -192,7 +192,7 @@ The four-phase growth-rate wave of [1] as a model to fit: rise to the rate peak,
 crossing, fall to the trough, and return to zero.
 
 - `κ`: a number to fix the curvature, a [`ShapeGrid`](@ref), or a [`ContinuousShape`](@ref).
-- `times`: the coordinates of the prior on the timing ([`Durations`](@ref), [`KnotTimes`](@ref),
+- `times`: the coordinates of the prior on the timing ([`Durations`](@ref), [`InflectionTimes`](@ref),
   [`Fractions`](@ref)).
 - `amplitudes`: the coordinates of the prior on the magnitude ([`Amplitudes`](@ref), [`Areas`](@ref)).
 

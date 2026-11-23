@@ -94,16 +94,16 @@ Names are ASCII, and the paper's symbols go in docstrings:
 | (rate peak, Δ₁) | `rate_peak` |
 | (incidence peak, T_zero) | `incidence_peak` (one name for one meaning) |
 
-`legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `FourPhase(κ = 1)` with knot-time
+`legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `FourPhase(κ = 1)` with inflection-time
 parametrisation and `IndependentPrior(LogNormal)`.
 
 ## 3. Types (implemented in phase 1; see §12)
 
 ```julia
-WaveParams{T<:Real}         # A_peak, A_trough, Δ::NTuple{4}, κ; keyword constructor from knot times or Δ
+WaveParams{T<:Real}         # A_peak, A_trough, Δ::NTuple{4}, κ; keyword constructor from inflection times or Δ
 FourPhase(; κ, times, amplitudes)
   κ          :: FixedShape(κ) | ShapeGrid(κs) | ContinuousShape(lo, hi)   (a number means FixedShape)
-  times      :: Durations() | KnotTimes() | Fractions()                     (AbstractTimeParametrisation)
+  times      :: Durations() | InflectionTimes() | Fractions()                     (AbstractTimeParametrisation)
   amplitudes :: Amplitudes() | Areas()                                      (AbstractAmplitudeParametrisation)
 CompleteWave, OngoingWave   # (t, r, σ, bias) on the wave clock; T known vs censored at tlast
 DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, shape, wave) → NamedTuple
@@ -121,7 +121,7 @@ WavePosterior               # draws::Vector{WaveParams}, ϵ, shape_weights, chai
 
 The prior lives in the coordinates of the chosen parametrisation (E1 compares them):
 - **`Durations`:** Δ₁..Δ₄.
-- **`KnotTimes`:** T_peak, T_zero, T_trough, T.
+- **`InflectionTimes`:** T_peak, T_zero, T_trough, T.
 - **`Fractions`:** Dirichlet fractions and T.
 - **`Amplitudes`:** A_peak, A_trough.
 - **`Areas`:** rise, fall.
@@ -131,7 +131,7 @@ Complete and ongoing waves use the same coordinates, so a prior fitted to past w
 
 Every parametrisation enforces its order and the data in the same way, in `inference/models.jl`:
 - **Truncation.** Each coordinate is drawn from its marginal, truncated to the region allowed by the order of
-  the knots and the observed T.
+  the inflections and the observed T.
 - **Restoring the mass.** The truncated mass is added back, so the joint is the product prior restricted to
   that region.
 - **The ongoing wave's last coordinate.** This is Δ₄, or T. It is censored at T > tlast with a **non-centred**
@@ -220,12 +220,12 @@ w = hist.ongoing                             # wave clock t (with the fractional
 ## 4. Shape and parameters ##
 shape = FourPhase(;
     κ          = ShapeGrid(-1:0.5:1),        # summed out (default); κ = 1.0 fixed; Continuous(-1, 1)
-    times      = Durations(),                # E1: KnotTimes(), Durations(), Fractions(), …
+    times      = Durations(),                # E1: InflectionTimes(), Durations(), Fractions(), …
     amplitudes = Amplitudes(),               # E1: Areas() = log(x_peak/x₀), log(x_trough/x_peak)
 )
 θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54, T = 65, κ = 1.0)
 growth_rate(θ, t); log_incidence(θ, t); incidence(θ, t; anchor = (t_a, x_a))
-rate_peak(θ); zerotime(θ); troughtime(θ); duration(θ)  # knot times; zerotime = incidence peak time
+rate_peak(θ); zerotime(θ); troughtime(θ); duration(θ)  # inflection times; zerotime = incidence peak time
 
 ## 5. Fitting ##
 model = WaveModel(shape;
@@ -290,14 +290,14 @@ example used future vintages.
 ```text
 src/EpiRates.jl              # explicit `using X: a, b`; exports; @public
 src/common.jl                # validation, show helpers
-src/shape.jl                 # FourPhase, g_κ, growth_rate, log_incidence, incidence, knots
+src/shape.jl                 # FourPhase, g_κ, growth_rate, log_incidence, incidence, inflections
 src/params.jl                # WaveParams, accessors, show
 src/transforms.jl            # z ↔ y bijections + log-Jacobians per data type
 src/data/waves.jl            # CompleteWave, OngoingWave, WaveHistory, segment
 src/data/revision.jl         # EmpiricalRevision for log x and r (port of EndemicWaves.rte, with bias)
 src/inference/priors.jl      # AbstractWavePrior, Default/Paper/IndependentPrior, fit(prior, posteriors)
 src/inference/models.jl      # the two Turing @models (CompleteWave, OngoingWave)
-src/inference/timeparams.jl  # AbstractTimeParametrisation: knots(p, y) (E1)
+src/inference/timeparams.jl  # AbstractTimeParametrisation: inflections(p, y) (E1)
 src/inference/fit.jl         # WaveModel, fit, WavePosterior, fit_info
 src/forecast.jl              # WaveForecast, predict, peak statistics
 src/wis.jl                   # copied from DelayDynamics/src/evaluation/wis.jl with attribution; same names
@@ -414,10 +414,10 @@ scored by 14-day WIS, 50%/90% coverage and peak-timing error. Fits to past waves
 
 - **E1, time parametrisation.**
   - Candidates:
-    - knot times (paper);
+    - inflection times (paper);
     - durations Δ₁..₄;
     - fractions of T, plus T;
-    - knot times up to T_trough, plus Δ₄.
+    - inflection times up to T_trough, plus Δ₄.
   - They describe the same curves. They differ in which coordinates the prior treats as independent and stable
     across waves.
   - Also report the across-wave CV and correlations of the retrospective estimates in each system. The vintages
@@ -473,7 +473,7 @@ waves started low and broke the regularity.
 - Flu, with about 13 seasons, is the dataset with enough waves to learn B.
 - This learns the (x, r) link from data while fitting r only. The joint latent model (§8.1) remains the long-term route.
 
-To make these one-line swaps, the time parametrisation is a type (`AbstractTimeParametrisation`, with a `knots(p, y)`
+To make these one-line swaps, the time parametrisation is a type (`AbstractTimeParametrisation`, with an `inflections(p, y)`
 method), so it no longer needs a copy of the model.
 
 ## 10. Decisions
@@ -488,7 +488,7 @@ method), so it no longer needs a copy of the model.
 - **Inverse-CDF censoring map.** It omitted the survival factor, so the posterior was wrong.
 - **Two different z-spaces** for complete and ongoing waves, so the prior did not transfer between them.
 - **Turing warm starts.** `initial_state` silently samples the previous posterior.
-- **The claim that knot medians need z-space.** Element-wise medians of ordered variables are always ordered.
+- **The claim that inflection medians need z-space.** Element-wise medians of ordered variables are always ordered.
 - **SineBlend on [−1, 1].** It has a kink at κ = 0, and its link degenerates at the paper's boundary value κ = 1.
 - **"Laplace()", `InferenceAlgorithm`, `sample(…, MAP())`.** None of these exist in Turing 0.49.
 - **The "2000×" headline.** It included compilation and compared different priors.

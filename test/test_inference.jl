@@ -32,7 +32,7 @@ end
     m = (T_peak = ln(15, 0.4), T_zero = ln(35, 0.3), T_trough = ln(55, 0.3), T = ln(70, 0.2))
     K = [rand(rng, m[k], N) for k in keys(m)]
     keep = (K[1] .< K[2] .< K[3]) .& (K[4] .> max.(K[3], tlast))
-    post = prior_only(KnotTimes(), m, flat(OngoingWave; tlast))
+    post = prior_only(InflectionTimes(), m, flat(OngoingWave; tlast))
     @test fit_info(post).retcode === :Success
     @test mean(post[:T_zero]) ≈ mean(K[2][keep]) rtol = 0.02
     @test mean(post[:T]) ≈ mean(K[4][keep]) rtol = 0.02
@@ -61,7 +61,7 @@ end
     m = (T_peak = ln(15, 0.4), T_zero = ln(35, 0.3), T_trough = ln(55, 0.3), T = ln(70, 0.2))
     K = [rand(rng, m[k], N) for k in (:T_peak, :T_zero, :T_trough)]
     keep = K[1] .< K[2] .< K[3] .< T
-    post = prior_only(KnotTimes(), m, flat(CompleteWave; T))
+    post = prior_only(InflectionTimes(), m, flat(CompleteWave; T))
     @test mean(post[:T_zero]) ≈ mean(K[2][keep]) rtol = 0.02
     @test mean(post[:T_trough]) ≈ mean(K[3][keep]) rtol = 0.02
 end
@@ -77,7 +77,7 @@ end
 @testset "recovery on a complete wave" begin
     t, r = synthetic(θtrue, 64)
     w = CompleteWave(t, r; T = 65)
-    for shape in (FourPhase(), FourPhase(; κ = 1, times = KnotTimes()),
+    for shape in (FourPhase(), FourPhase(; κ = 1, times = InflectionTimes()),
         FourPhase(; κ = ContinuousShape(), times = Fractions(), amplitudes = Areas()))
         post = fit(WaveModel(shape; ndraws = 500), w; rng = Xoshiro(5))
         @test fit_info(post).retcode === :Success
@@ -113,7 +113,7 @@ end
 
     @test_throws ArgumentError fit(WaveModel(), OngoingWave(t, r))
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), OngoingWave(t, r))
-    @test_throws ArgumentError fit(WaveModel(FourPhase(; times = KnotTimes()); prior),
+    @test_throws ArgumentError fit(WaveModel(FourPhase(; times = InflectionTimes()); prior),
         OngoingWave(t, r))
 end
 

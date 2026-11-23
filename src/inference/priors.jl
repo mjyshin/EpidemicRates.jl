@@ -49,7 +49,7 @@ _default_amplitudes(::Amplitudes, a, _, ln) = (A_peak = ln(a), A_trough = ln(a))
 _default_amplitudes(::Areas, a, D, ln) = (rise = ln(0.3a * D), fall = ln(0.3a * D))
 
 _default_times(::Durations, D, ln) = (Δ1 = ln(D / 4), Δ2 = ln(D / 4), Δ3 = ln(D / 4), Δ4 = ln(D / 4))
-function _default_times(::KnotTimes, D, ln)
+function _default_times(::InflectionTimes, D, ln)
     return (T_peak = ln(D / 4), T_zero = ln(D / 2), T_trough = ln(3D / 4), T = ln(D))
 end
 _default_times(::Fractions, D, ln) = (fractions = Dirichlet(4, 2.0), T = ln(D))

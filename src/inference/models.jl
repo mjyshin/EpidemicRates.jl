@@ -1,9 +1,9 @@
 ## Timing ##
 
 # Each parametrisation draws its coordinates from their marginals truncated to the region that the order
-# of the knots and the data allow, then adds back the truncated mass. The joint is then the product prior
-# restricted to that region, and an ongoing wave is censored at `tlast`. See test/test_inference.jl
-# "censoring".
+# of the inflection times and the data allow, then adds back the truncated mass. The joint is then the
+# product prior restricted to that region, and an ongoing wave is censored at `tlast`. See
+# test/test_inference.jl "censoring".
 
 # Keep a truncation interval valid when a draw sits at its bound in floating point.
 _below(x, hi) = min(x, prevfloat(float(hi)))
@@ -40,7 +40,7 @@ end
     return (Δ1, Δ2, Δ3, Δ4)
 end
 
-@model function _timing(::KnotTimes, p, w::CompleteWave)
+@model function _timing(::InflectionTimes, p, w::CompleteWave)
     T = w.T
     T_peak ~ truncated(p.T_peak; upper = T)
     lo_zero = _below(T_peak, T)
@@ -52,7 +52,7 @@ end
     return (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)
 end
 
-@model function _timing(::KnotTimes, p, w::OngoingWave)
+@model function _timing(::InflectionTimes, p, w::OngoingWave)
     T_peak ~ p.T_peak
     T_zero ~ truncated(p.T_zero; lower = T_peak)
     T_trough ~ truncated(p.T_trough; lower = T_zero)

@@ -7,7 +7,7 @@
 
 Shape of one wave of the growth rate: the peak and trough amplitudes, the four phase durations
 `Δ = (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)` and the profile curvature `κ`.
-Give either the knot times or the durations. The knot times are increasing by construction.
+Give either the inflection times or the durations. The inflection times are increasing by construction.
 
 The profile is ``g_κ(u) = u + κ(\\sin(πu/2) - u)``: `κ = 1` is the quarter sine of [1], `κ = 0` is
 linear, and `κ` must lie in `KAPPA_RANGE`, where ``g_κ`` is monotone.
@@ -20,7 +20,7 @@ for epidemic wave forecasting". Epidemics 55, 100908. 2026.
 ```jldoctest
 julia> θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54, T = 65);
 
-julia> knots(θ)
+julia> inflections(θ)
 (T_peak = 21.0, T_zero = 39.0, T_trough = 54.0, T = 65.0)
 ```
 """
@@ -46,26 +46,26 @@ end
 
 function WaveParams(; A_peak, A_trough, κ = 1.0, Δ = nothing, T_peak = nothing,
         T_zero = nothing, T_trough = nothing, T = nothing)
-    knots = (T_peak, T_zero, T_trough, T)
+    inflections = (T_peak, T_zero, T_trough, T)
     if isnothing(Δ)
-        any(isnothing, knots) &&
+        any(isnothing, inflections) &&
             throw(ArgumentError("give either Δ or all of T_peak, T_zero, T_trough, T."))
         Δ = (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)
-    elseif any(!isnothing, knots)
-        throw(ArgumentError("give either Δ or the knot times, not both."))
+    elseif any(!isnothing, inflections)
+        throw(ArgumentError("give either Δ or the inflection times, not both."))
     end
     return WaveParams(A_peak, A_trough, Tuple(Δ), κ)
 end
 
-const _KNOTS = (:T_peak, :T_zero, :T_trough, :T)
+const _INFLECTIONS = (:T_peak, :T_zero, :T_trough, :T)
 const _DURATIONS = (:Δ1, :Δ2, :Δ3, :Δ4)
 
 """
     WaveParams(θ::WaveParams; kwargs...)
 
-Copy `θ` with the given fields replaced. Accept `A_peak`, `A_trough` and `κ`, together with either knot
-times (`T_peak`, `T_zero`, `T_trough`, `T`) or durations (`Δ1`, …, `Δ4`, or `Δ`), not both. Replaced
-knots leave the other knots in place; replaced durations leave the other durations in place.
+Copy `θ` with the given fields replaced. Accept `A_peak`, `A_trough` and `κ`, together with either
+inflection times (`T_peak`, `T_zero`, `T_trough`, `T`) or durations (`Δ1`, …, `Δ4`, or `Δ`), not both.
+Replaced inflection times leave the others in place; replaced durations leave the others in place.
 
 # Examples
 
@@ -75,7 +75,7 @@ julia> θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero =
 julia> WaveParams(θ; T_zero = 42, κ = 0)
 WaveParams(A_peak = 0.045, A_trough = 0.043, T_peak = 21.0, T_zero = 42.0, T_trough = 54.0, T = 65.0, κ = 0.0)
 
-julia> knots(WaveParams(θ; Δ1 = 25))
+julia> inflections(WaveParams(θ; Δ1 = 25))
 (T_peak = 25.0, T_zero = 43.0, T_trough = 58.0, T = 69.0)
 ```
 """
@@ -84,25 +84,27 @@ function WaveParams(θ::WaveParams; A_peak = θ.A_peak, A_trough = θ.A_trough, 
     isempty(names) && return WaveParams(A_peak, A_trough, θ.Δ, κ)
     if names == (:Δ,)
         return WaveParams(A_peak, A_trough, Tuple(kwargs[:Δ]), κ)
-    elseif all(in(_KNOTS), names)
-        return WaveParams(; A_peak, A_trough, κ, merge(knots(θ), values(kwargs))...)
+    elseif all(in(_INFLECTIONS), names)
+        return WaveParams(; A_peak, A_trough, κ, merge(inflections(θ), values(kwargs))...)
     elseif all(in(_DURATIONS), names)
         Δ = Tuple(merge(NamedTuple{_DURATIONS}(θ.Δ), values(kwargs)))
         return WaveParams(A_peak, A_trough, Δ, κ)
     end
-    throw(ArgumentError("replace knot times or durations, not both, from " *
-                        "$(join(map(repr, (_KNOTS..., _DURATIONS..., :Δ)), ", ")); got $names."))
+    throw(ArgumentError("replace inflection times or durations, not both, from " *
+                        "$(join(map(repr, (_INFLECTIONS..., _DURATIONS..., :Δ)), ", ")); got $names."))
 end
 
 Base.broadcastable(θ::WaveParams) = Ref(θ)
 
 """
-    knots(θ::WaveParams)
+    inflections(θ::WaveParams)
 
-Return the knot times `(T_peak, T_zero, T_trough, T)` on the wave clock: the rate peak, the zero crossing
-(the incidence peak), the rate trough and the end of the wave.
+Return the inflection times `(T_peak, T_zero, T_trough, T)` on the wave clock: the rate peak, the zero
+crossing (the incidence peak), the rate trough and the end of the wave. The log incidence inflects at
+`T_peak` and `T_trough`, where ``r' = 0``, and the growth rate inflects at `T_zero` and `T`, where
+``r'' = 0`` (for `κ ≠ 0`).
 """
-function knots(θ::WaveParams)
+function inflections(θ::WaveParams)
     Δ1, Δ2, Δ3, Δ4 = θ.Δ
     return (T_peak = Δ1, T_zero = Δ1 + Δ2, T_trough = Δ1 + Δ2 + Δ3, T = Δ1 + Δ2 + Δ3 + Δ4)
 end
@@ -126,10 +128,10 @@ rate_peak(θ::WaveParams) = (time = θ.Δ[1], value = θ.A_peak)
 
 Return the `(time, value)` of the minimum of the growth rate.
 """
-rate_trough(θ::WaveParams) = (time = knots(θ).T_trough, value = -θ.A_trough)
+rate_trough(θ::WaveParams) = (time = inflections(θ).T_trough, value = -θ.A_trough)
 
 function Base.show(io::IO, θ::WaveParams)
-    k = knots(θ)
+    k = inflections(θ)
     r(x) = round(x; sigdigits = 4)
     print(io, "WaveParams(A_peak = ", r(θ.A_peak), ", A_trough = ", r(θ.A_trough), ", T_peak = ",
         r(k.T_peak), ", T_zero = ", r(k.T_zero), ", T_trough = ", r(k.T_trough), ", T = ", r(k.T),

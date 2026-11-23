@@ -14,7 +14,7 @@ const θ0 = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero =
     T = 65)
 
 @testset "parameters" begin
-    @test knots(θ0) == (T_peak = 21.0, T_zero = 39.0, T_trough = 54.0, T = 65.0)
+    @test inflections(θ0) == (T_peak = 21.0, T_zero = 39.0, T_trough = 54.0, T = 65.0)
     @test θ0.Δ == (21.0, 18.0, 15.0, 11.0)
     @test duration(θ0) == 65
     @test WaveParams(; A_peak = 0.045, A_trough = 0.043, Δ = (21, 18, 15, 11)).Δ == θ0.Δ
@@ -33,7 +33,8 @@ end
     @test WaveParams(θ0) === θ0
     θ = WaveParams(θ0; A_peak = 0.05, κ = 0)
     @test (θ.A_peak, θ.A_trough, θ.Δ, θ.κ) == (0.05, 0.043, θ0.Δ, 0.0)
-    @test knots(WaveParams(θ0; T_zero = 42)) == (T_peak = 21.0, T_zero = 42.0, T_trough = 54.0, T = 65.0)
+    @test inflections(WaveParams(θ0; T_zero = 42)) ==
+          (T_peak = 21.0, T_zero = 42.0, T_trough = 54.0, T = 65.0)
     @test WaveParams(θ0; Δ1 = 25, Δ4 = 5).Δ == (25.0, 18.0, 15.0, 5.0)
     @test WaveParams(θ0; Δ = (1, 2, 3, 4)).Δ == (1.0, 2.0, 3.0, 4.0)
     @test_throws ArgumentError WaveParams(θ0; T_zero = 42, Δ1 = 25)
@@ -96,7 +97,7 @@ end
 
 @testset "coordinates" begin
     @test coords(Durations(), θ0) == (Δ1 = 21.0, Δ2 = 18.0, Δ3 = 15.0, Δ4 = 11.0)
-    @test coords(KnotTimes(), θ0) == knots(θ0)
+    @test coords(InflectionTimes(), θ0) == inflections(θ0)
     c = coords(Fractions(), θ0)
     @test sum(c.fractions) ≈ 1
     @test c.T == 65

@@ -22,12 +22,12 @@ Base.length(post::WavePosterior) = length(post.draws)
 function Base.getindex(post::WavePosterior, name::Symbol)
     name === :ϵ && return copy(post.ϵ)
     name in (:A_peak, :A_trough, :κ) && return getproperty.(post.draws, name)
-    name in _KNOTS && return [getproperty(knots(θ), name) for θ in post.draws]
+    name in _INFLECTIONS && return [getproperty(inflections(θ), name) for θ in post.draws]
     i = findfirst(==(name), _DURATIONS)
     isnothing(i) || return [θ.Δ[i] for θ in post.draws]
     name in (:rise, :fall) && return [getproperty(coords(Areas(), θ), name) for θ in post.draws]
     throw(ArgumentError("unknown quantity :$name; use one of :A_peak, :A_trough, :κ, :ϵ, \
-        $(join(map(repr, (_KNOTS..., _DURATIONS...)), ", ")), :rise, :fall."))
+        $(join(map(repr, (_INFLECTIONS..., _DURATIONS...)), ", ")), :rise, :fall."))
 end
 
 """
@@ -49,8 +49,8 @@ shape_weights(post::WavePosterior) = post.shape_weights
 """
     median(post::WavePosterior)
 
-Return the [`WaveParams`](@ref) of the element-wise posterior medians of the amplitudes, the knot times
-and `κ`. Medians of ordered quantities are ordered, so the knots stay valid.
+Return the [`WaveParams`](@ref) of the element-wise posterior medians of the amplitudes, the inflection times
+and `κ`. Medians of ordered quantities are ordered, so the inflections stay valid.
 """
 function Statistics.median(post::WavePosterior)
     m(name) = median(post[name])
