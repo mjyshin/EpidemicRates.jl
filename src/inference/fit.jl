@@ -25,10 +25,11 @@ function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rn
     ensemble = Threads.nthreads() > 1 ? MCMCThreads() : MCMCSerial()
     chain = sample(rng, tm, m.sampler, ensemble, m.ndraws, m.nchains; progress, verbose = false)
     R = Array(returned(tm, chain))
-    draws = map(r -> _draw(rng, m.amplitudes, r), vec(R))
+    draws = map(r -> _draw(rng, m.amplitudes, r), R)
     weights = m.shape isa DiscreteShape ? mean(softmax(r.lw) for r in R) : nothing
-    info = _diagnostics(m, R, chain)
-    return WavePosterior(m, w, draws, [r.ϵ for r in vec(R)], weights, chain, info)
+    retcode, divergences = _convergence(m, R, chain)
+    stats = (; divergences, ndraws = m.ndraws, nchains = m.nchains)
+    return WavePosterior(m, w, retcode, stats, chain, draws, map(r -> r.ϵ, R), weights)
 end
 
 function _draw(rng, amplitudes, r)
@@ -39,21 +40,19 @@ function _draw(rng, amplitudes, r)
 end
 
 # Diagnose the sampled coordinates on an unbounded scale: logs, and the logit of a continuous κ.
-function _diagnostics(m::WaveModel, R::AbstractMatrix, chain)
-    κname = m.shape isa ContinuousShape ? (:κ,) : ()
-    names = (coord_names(m.amplitudes)..., _DURATIONS..., :ϵ, κname...)
-    Q = Array{Float64}(undef, size(R)..., length(names))
+function _convergence(m::WaveModel, R::AbstractMatrix, chain)
+    κs = m.shape isa ContinuousShape
+    Q = Array{Float64}(undef, size(R)..., length(coord_names(m.amplitudes)) + 5 + κs)
     for j in axes(R, 2), i in axes(R, 1)
         r = R[i, j]
         q = log.((values(r.a)..., r.Δ..., r.ϵ))
-        Q[i, j, :] .= isempty(κname) ? q : (q..., _unit_logit(m.shape, only(r.κs)))
+        Q[i, j, :] .= κs ? (q..., _unit_logit(m.shape, only(r.κs))) : q
     end
-    rh = NamedTuple{names}(Tuple(rhat(Q)))
-    es = NamedTuple{names}(Tuple(ess(Q; kind = :bulk)))
+    rh = rhat(Q)
     divergences = Int(sum(chain[:numerical_error]))
     retcode = divergences > 0 ? :Divergent : maximum(rh) > 1.01 ? :Unconverged : :Success
     retcode === :Success || @debug "Wave fit did not converge cleanly" retcode divergences rh
-    return (; retcode, rhat = rh, ess = es, divergences, ndraws = m.ndraws, nchains = m.nchains)
+    return retcode, divergences
 end
 
 _unit_logit(s::ContinuousShape, κ) = logit((κ - s.lower) / (s.upper - s.lower))

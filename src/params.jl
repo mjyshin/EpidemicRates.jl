@@ -94,6 +94,17 @@ function WaveParams(θ::WaveParams; A_peak = θ.A_peak, A_trough = θ.A_trough, 
                         "$(join(map(repr, (_INFLECTIONS..., _DURATIONS..., :Δ)), ", ")); got $names."))
 end
 
+"""
+    WaveParams(x::NamedTuple)
+
+Build a wave from the amplitudes, inflection times and `κ` in `x`, ignoring its other entries, e.g.
+`WaveParams(median(post))` for a [`WavePosterior`](@ref) `post`.
+"""
+function WaveParams(x::NamedTuple)
+    return WaveParams(; A_peak = x.A_peak, A_trough = x.A_trough, T_peak = x.T_peak, T_zero = x.T_zero,
+        T_trough = x.T_trough, T = x.T, κ = x.κ)
+end
+
 Base.broadcastable(θ::WaveParams) = Ref(θ)
 
 """

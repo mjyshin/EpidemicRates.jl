@@ -108,7 +108,7 @@ WaveModel(; shape, times, amplitudes, prior, sampler, ndraws, nchains)   # FourP
 PastWave, CurrentWave   # (rate_mean, t; rate_std, rate_bias, i) on the wave clock; T known vs censored at tlast
 DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, model, wave) → NamedTuple
                                  # fitted κ prior: rescaled Beta (continuous) or Categorical (discrete)
-WavePosterior               # draws::Vector{WaveParams}, ϵ, shape_weights, chain, info (fit_info)
+WavePosterior               # public: model, wave, retcode, stats, chain; draws read by post[:name]
 ```
 
 **Shape profile.** With S(u) = sin(πu/2) and C(u) = 1 − cos(πu/2) = 1 − S(1 − u),
@@ -189,7 +189,8 @@ The model holds the sampler settings, as TSD's model holds its optimizer:
 
 **MAP.** `fit(model, data; method = MAP())`, through Turing's `maximum_a_posteriori`.
 
-**Diagnostics.** MCMCDiagnosticTools gives R-hat, bulk and tail ESS, and divergence counts, all stored in `fit_info`.
+**Diagnostics.** `rhat(post)` and `ess(post)` extend MCMCDiagnosticTools per quantity; `post.retcode` comes from the
+R-hat of the sampled coordinates and the divergence count in `post.stats`.
 
 **No warm starts.** Turing's `initial_state` disables adaptation and reuses the previous log density, which would
 silently sample yesterday's posterior. Cold fits take about 0.2 s.
@@ -242,9 +243,14 @@ prior = fit(IndependentPrior(LogNormal), past)          # pooled draws → margi
 post  = fit(WaveModel(model; prior), waves.current)      # censoring "not ended" handled by the data type
 post  = fit(model, w; method = MAP())                   # point estimate via maximum_a_posteriori
 
-fit_info(post)                                # retcode, R-hat, ESS (bulk/tail), divergences
-post[:T_zero]                                # draws of a named quantity; median(post) → WaveParams
-shape_weights(post)                           # posterior probability of each κ in the grid
+post[:T_zero]                                # ndraws × nchains, as chn[:x] (FlexiChains/MCMCChains); vec pools
+keys(post); size(post)                       # quantities incl. ϵ and κ; (ndraws, nchains)
+median(post); mean(post); rand(post)         # NamedTuples over keys(post), ϵ included
+WaveParams(median(post))                     # the wave of the medians (built from inflection times)
+summarystats(post)                           # column table: mean, std, q5/q50/q95, ess, rhat (StatsBase)
+rhat(post); ess(post)                        # per quantity (MCMCDiagnosticTools); NaN if constant
+post.retcode; post.stats; post.chain         # public fields, as SciML's sol.retcode / sol.stats
+shape_weights(post)                           # posterior probability of each κ of a DiscreteShape
 turing_model(model, w)                        # the DynamicPPL model, for condition/fix/predict by hand
 
 ## 6. Forecast ##
@@ -302,7 +308,8 @@ src/data/revision.jl         # EmpiricalRevision for log x and r (port of Endemi
 src/inference/priors.jl      # AbstractWavePrior, Default/Paper/IndependentPrior, fit(prior, posteriors)
 src/inference/models.jl      # the two Turing @models (PastWave, CurrentWave)
 src/inference/timeparams.jl  # AbstractTimeParametrisation: inflections(p, y) (E1)
-src/inference/fit.jl         # WaveModel, fit, WavePosterior, fit_info
+src/inference/fit.jl         # turing_model, fit
+src/inference/posterior.jl   # WavePosterior and its interface
 src/forecast.jl              # WaveForecast, predict, peak statistics
 src/wis.jl                   # copied from DelayDynamics/src/evaluation/wis.jl with attribution; same names
 src/backtest.jl              # real-time loop over vintages ≤ τ; scores (E1–E5)
@@ -503,7 +510,7 @@ method), so it no longer needs a copy of the model.
 **Phase 1 (2026-11-23).** Shape, parameters, the three time parametrisations, the two amplitude
 parametrisations, the shape grid / fixed / continuous κ, complete and current waves, `DefaultPrior`,
 `IndependentPrior` (fitted to pooled past-wave draws), the Turing models, `fit`, and `WavePosterior`
-(`fit_info`, `shape_weights`, `median`, indexing).
+(indexing, `shape_weights`, `median`; later `mean`, `rand`, `rhat`, `ess`, `summarystats`, `retcode`).
 
 **Tests.** 446 tests pass on Julia 1.13 and 1.10. They cover:
 - Eq. 2 at κ = 1;

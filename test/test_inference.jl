@@ -3,7 +3,7 @@ using Random: Xoshiro, randn
 using Statistics: mean, quantile, std
 
 ln(m, s) = LogNormal(log(m), s)
-covers(x, truth; p = 0.95) = quantile(x, (1 - p) / 2) ≤ truth ≤ quantile(x, (1 + p) / 2)
+covers(x, truth; p = 0.95) = quantile(vec(x), (1 - p) / 2) ≤ truth ≤ quantile(vec(x), (1 + p) / 2)
 
 # A wave whose rates carry no information, so the posterior is the (censored) prior.
 flat(::Type{CurrentWave}; tlast) = CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, rate_std = 1e3)
@@ -25,7 +25,7 @@ end
     Δ = [rand(rng, m[k], N) for k in keys(m)]
     keep = sum(Δ) .> tlast
     post = prior_only(Durations(), m, flat(CurrentWave; tlast))
-    @test fit_info(post).retcode === :Success
+    @test post.retcode === :Success
     @test mean(post[:T_zero]) ≈ mean((Δ[1] .+ Δ[2])[keep]) rtol = 0.02
     @test mean(post[:T]) ≈ mean(sum(Δ)[keep]) rtol = 0.02
 
@@ -33,7 +33,7 @@ end
     K = [rand(rng, m[k], N) for k in keys(m)]
     keep = (K[1] .< K[2] .< K[3]) .& (K[4] .> max.(K[3], tlast))
     post = prior_only(InflectionTimes(), m, flat(CurrentWave; tlast))
-    @test fit_info(post).retcode === :Success
+    @test post.retcode === :Success
     @test mean(post[:T_zero]) ≈ mean(K[2][keep]) rtol = 0.02
     @test mean(post[:T]) ≈ mean(K[4][keep]) rtol = 0.02
 
@@ -81,11 +81,10 @@ end
         (shape = DiscreteShape(), times = Fractions(), amplitudes = Areas()))
         model = WaveModel(; settings...)
         post = fit(model, w; rng = Xoshiro(5))
-        info = fit_info(post)
         if model.amplitudes isa Areas         # rarely a single divergence in 4000 draws
-            @test info.divergences ≤ 2 && maximum(info.rhat) ≤ 1.01
+            @test post.stats.divergences ≤ 2 && maximum(filter(!isnan, collect(rhat(post)))) ≤ 1.01
         else
-            @test info.retcode === :Success
+            @test post.retcode === :Success
         end
         @test covers(post[:T_zero], 39)
         model.shape isa ContinuousShape || @test covers(post[:A_peak], 0.045)
@@ -94,7 +93,7 @@ end
     post = fit(WaveModel(; shape = DiscreteShape(), ndraws = 300), w; rng = Xoshiro(6))
     @test sum(shape_weights(post)) ≈ 1
     @test argmax(shape_weights(post)) == 5
-    @test median(post) isa WaveParams
+    @test WaveParams(median(post)) isa WaveParams
     @test post[:Δ1] == post[:T_peak]
     @test_throws ArgumentError post[:nope]
     @test sprint(show, MIME"text/plain"(), post) isa String
@@ -117,7 +116,7 @@ end
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
     now = fit(WaveModel(; prior, ndraws = 500), CurrentWave(r, t); rng = Xoshiro(21))
-    @test fit_info(now).retcode === :Success
+    @test now.retcode === :Success
     @test all(>(30), now[:T])
     @test covers(now[:T_zero], 39)
 
@@ -139,4 +138,37 @@ end
     @test_throws ArgumentError PastWave([0.0, 0.0], [0, 3]; T = 2)
     @test_throws ArgumentError CurrentWave([0.0, 0.0], [0, 3]; tlast = 2)
     @test_throws DomainError CurrentWave([0.0, 0.0], [0, 1]; rate_std = -1)
+end
+
+@testset "posterior interface" begin
+    t, r = synthetic(θtrue, 64)
+    post = fit(WaveModel(; ndraws = 300, nchains = 2), PastWave(r, t; T = 65); rng = Xoshiro(40))
+    @test size(post) == (300, 2) && length(post) == 600
+    @test size(post[:T_zero]) == (300, 2) && size(post[:ϵ]) == (300, 2)
+    @test keys(post) == (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4,
+        :rise, :fall, :κ, :ϵ)
+    @test post[:Δ1] == post[:T_peak] && post[:T_zero] ≈ post[:Δ1] .+ post[:Δ2]
+
+    m = median(post)
+    @test keys(m) == keys(post) && m.ϵ == median(vec(post[:ϵ])) && m.T_zero == median(vec(post[:T_zero]))
+    θ = WaveParams(m)
+    @test inflections(θ).T_zero == m.T_zero && θ.κ == m.κ
+    @test mean(post).A_peak ≈ mean(post[:A_peak])
+
+    d = rand(Xoshiro(1), post)
+    @test d isa eltype(post) && any(i -> post.draws[i].A_peak == d.A_peak && post.ϵ[i] == d.ϵ,
+        eachindex(post.draws))
+    @test length(rand(Xoshiro(2), post, 5)) == 5 && eltype(rand(post, 3)) == eltype(post)
+
+    rh, es = rhat(post), ess(post)
+    @test keys(rh) == keys(post) && isnan(rh.T) && isnan(es.T)
+    @test all(x -> 0.99 < x < 1.05, filter(!isnan, collect(rh))) && all(>(50), filter(!isnan, collect(es)))
+    @test all(isnan, rhat(fit(WaveModel(; shape = 1, ndraws = 100, nchains = 2),
+        PastWave(r, t; T = 65); rng = Xoshiro(41))).κ)
+
+    s = summarystats(post)
+    @test s.name == collect(keys(post)) && s.q50 ≈ collect(values(m)) && isequal(s.rhat, collect(values(rh)))
+    @test keys(summarystats(post; quantiles = (0.1, 0.25))) ==
+          (:name, :mean, :std, :q10, :q25, :ess, :rhat)
+    @test post.stats.ndraws == 300 && post.stats.nchains == 2 && post.retcode isa Symbol
 end

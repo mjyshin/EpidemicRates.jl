@@ -3,43 +3,124 @@
 """
     WavePosterior
 
-The result of `fit(model::WaveModel, wave)`: posterior draws of the wave and of the model error `ϵ`,
-with the model, the wave, the Turing chain and convergence diagnostics ([`fit_info`](@ref)).
+The result of `fit(model::WaveModel, wave)`. Index it by name for the draws of a quantity, a matrix of
+`ndraws × nchains` as for a Turing chain: `post[:T_zero]`, `post[:κ]`, `post[:ϵ]`; `vec` pools the
+chains. `keys(post)` lists the quantities, and `mean`, `median`, `rand` and `summarystats` summarise
+all of them; `WaveParams(median(post))` is a single wave.
 
-Index it by name for the draws of any quantity, pooled over chains, as for a Turing chain:
-`post[:T_zero]`, `post[:A_peak]`, `post[:κ]`, `post[:ϵ]`. Use `median(post)` for a single
-[`WaveParams`](@ref), and `post.chain` for the per-chain draws. The other fields are internal.
+Public fields, as in a SciML solution:
+
+- `model`, `wave`: the [`WaveModel`](@ref) and the wave that were fitted;
+- `retcode`: `:Success`, `:Divergent` (any divergent transition) or `:Unconverged` (an R-hat of a sampled
+  coordinate above 1.01);
+- `stats`: the number of `divergences`, `ndraws` and `nchains`;
+- `chain`: the Turing chain.
+
+Convergence diagnostics by quantity are `rhat(post)` and `ess(post)`.
 """
 struct WavePosterior{M, W <: AbstractWave, C}
     model::M
     wave::W
-    draws::Vector{WaveParams{Float64}}
-    ϵ::Vector{Float64}
-    shape_weights::Union{Nothing, Vector{Float64}}
+    retcode::Symbol
+    stats::@NamedTuple{divergences::Int, ndraws::Int, nchains::Int}
     chain::C
-    info::NamedTuple
+    draws::Matrix{WaveParams{Float64}}
+    ϵ::Matrix{Float64}
+    shape_weights::Union{Nothing, Vector{Float64}}
 end
 
+const _QUANTITIES = (:A_peak, :A_trough, _INFLECTIONS..., _DURATIONS..., :rise, :fall, :κ, :ϵ)
+
+"""
+    keys(post::WavePosterior)
+
+Return the names of the quantities with posterior draws: the amplitudes, the inflection times, the
+durations, the log growths `rise` and `fall`, the curvature `κ` and the model error `ϵ`.
+"""
+Base.keys(::WavePosterior) = _QUANTITIES
+Base.size(post::WavePosterior) = size(post.draws)
 Base.length(post::WavePosterior) = length(post.draws)
 
 function Base.getindex(post::WavePosterior, name::Symbol)
     name === :ϵ && return copy(post.ϵ)
-    name in (:A_peak, :A_trough, :κ) && return getproperty.(post.draws, name)
-    name in _INFLECTIONS && return [getproperty(inflections(θ), name) for θ in post.draws]
-    i = findfirst(==(name), _DURATIONS)
-    isnothing(i) || return [θ.Δ[i] for θ in post.draws]
-    name in (:rise, :fall) && return [getproperty(coords(Areas(), θ), name) for θ in post.draws]
-    throw(ArgumentError("unknown quantity :$name; use one of :A_peak, :A_trough, :κ, :ϵ, \
-        $(join(map(repr, (_INFLECTIONS..., _DURATIONS...)), ", ")), :rise, :fall."))
+    name in _QUANTITIES || throw(ArgumentError("unknown quantity :$name; use one of \
+        $(join(map(repr, _QUANTITIES), ", "))."))
+    return map(θ -> _quantity(θ, name), post.draws)
+end
+
+function _quantity(θ::WaveParams, name::Symbol)
+    name in (:A_peak, :A_trough, :κ) && return getproperty(θ, name)
+    name in _INFLECTIONS && return getproperty(inflections(θ), name)
+    name in (:rise, :fall) && return getproperty(coords(Areas(), θ), name)
+    return θ.Δ[findfirst(==(name), _DURATIONS)]
+end
+
+function _draw_at(post::WavePosterior, i)
+    θ = post.draws[i]
+    return NamedTuple{_QUANTITIES}((map(k -> _quantity(θ, k), Base.front(_QUANTITIES))..., post.ϵ[i]))
 end
 
 """
-    fit_info(post::WavePosterior)
+    mean(post::WavePosterior)
+    median(post::WavePosterior)
 
-Return the convergence diagnostics: `retcode` (`:Success`, `:Divergent` or `:Unconverged`), `rhat` and
-bulk `ess` of the sampled coordinates (on the log scale), and the number of `divergences`.
+Return a `NamedTuple` of the posterior mean or median of every quantity in `keys(post)`, pooled over
+chains. `WaveParams(median(post))` is the wave of the medians: medians of ordered quantities are
+ordered, so its inflection times stay valid.
 """
-fit_info(post::WavePosterior) = post.info
+Statistics.mean(post::WavePosterior) = _summarise(mean, post)
+Statistics.median(post::WavePosterior) = _summarise(median, post)
+
+_summarise(f, post) = NamedTuple{_QUANTITIES}(map(k -> f(vec(post[k])), _QUANTITIES))
+
+"""
+    rand([rng,] post::WavePosterior, [n])
+
+Draw from the posterior: a `NamedTuple` of every quantity in `keys(post)` for one draw, or a vector of
+`n` of them.
+"""
+function Random.rand(rng::AbstractRNG, sp::Random.SamplerTrivial{<:WavePosterior})
+    post = sp[]
+    return _draw_at(post, rand(rng, eachindex(post.draws)))
+end
+Base.eltype(::Type{<:WavePosterior}) = NamedTuple{_QUANTITIES, NTuple{length(_QUANTITIES), Float64}}
+
+"""
+    rhat(post::WavePosterior; kwargs...)
+    ess(post::WavePosterior; kwargs...)
+
+Return the R-hat or effective sample size of every quantity in `keys(post)` as a `NamedTuple`, from
+MCMCDiagnosticTools with its keywords (default: rank-normalised R-hat, bulk ESS). A quantity that is
+constant, such as a fixed `κ` or the duration of a past wave, gets `NaN`.
+"""
+MCMCDiagnosticTools.rhat(post::WavePosterior; kwargs...) = _diagnose(rhat, post; kwargs...)
+MCMCDiagnosticTools.ess(post::WavePosterior; kwargs...) = _diagnose(ess, post; kwargs...)
+
+function _diagnose(f, post; kwargs...)
+    return NamedTuple{_QUANTITIES}(map(_QUANTITIES) do k
+        x = post[k]
+        _isconstant(x) ? NaN : only(f(reshape(x, size(x)..., 1); kwargs...))
+    end)
+end
+
+# Constant up to rounding: the duration T of a past wave is a sum of sampled durations.
+_isconstant(x) = ((lo, hi) = extrema(x); hi - lo ≤ 1e-10 * max(1, abs(hi)))
+
+"""
+    summarystats(post::WavePosterior; quantiles = (0.05, 0.5, 0.95))
+
+Return a table, as a `NamedTuple` of columns, with one row per quantity in `keys(post)`: its `name`,
+`mean`, `std`, the `quantiles` (columns `q5`, `q50`, `q95`, …), bulk `ess` and `rhat`.
+"""
+function StatsBase.summarystats(post::WavePosterior; quantiles = (0.05, 0.5, 0.95))
+    xs = map(k -> vec(post[k]), _QUANTITIES)
+    qs = NamedTuple{Tuple(Symbol("q", _percent(p)) for p in quantiles)}(
+        Tuple([quantile(x, p) for x in xs] for p in quantiles))
+    return (; name = collect(_QUANTITIES), mean = collect(map(mean, xs)), std = collect(map(std, xs)),
+        qs..., ess = collect(values(ess(post))), rhat = collect(values(rhat(post))))
+end
+
+_percent(p) = (q = 100p; isinteger(q) ? Int(q) : q)
 
 """
     shape_weights(post::WavePosterior)
@@ -49,25 +130,15 @@ shape specification.
 """
 shape_weights(post::WavePosterior) = post.shape_weights
 
-"""
-    median(post::WavePosterior)
-
-Return the [`WaveParams`](@ref) of the element-wise posterior medians of the amplitudes, the inflection times
-and `κ`. Medians of ordered quantities are ordered, so the inflections stay valid.
-"""
-function Statistics.median(post::WavePosterior)
-    m(name) = median(post[name])
-    return WaveParams(; A_peak = m(:A_peak), A_trough = m(:A_trough), T_peak = m(:T_peak),
-        T_zero = m(:T_zero), T_trough = m(:T_trough), T = m(:T), κ = m(:κ))
-end
-
 function Base.show(io::IO, ::MIME"text/plain", post::WavePosterior)
-    info = post.info
+    rh = filter(!isnan, collect(values(rhat(post))))
+    es = filter(!isnan, collect(values(ess(post))))
+    m = median(post)
     println(io, "WavePosterior of ", post.wave)
-    println(io, "  draws:  ", length(post), " (", info.nchains, " chains), retcode :", info.retcode,
-        ", max R-hat ", round(maximum(info.rhat); digits = 3), ", min ESS ",
-        round(Int, minimum(info.ess)), ", divergences ", info.divergences)
-    print(io, "  median: ", median(post))
+    println(io, "  draws:  ", length(post), " (", post.stats.nchains, " chains), retcode :",
+        post.retcode, ", max R-hat ", round(maximum(rh); digits = 3), ", min ESS ",
+        round(Int, minimum(es)), ", divergences ", post.stats.divergences)
+    print(io, "  median: ", WaveParams(m), ", ϵ = ", round(m.ϵ; sigdigits = 4))
     isnothing(post.shape_weights) ||
         print(io, "\n  shape weights: ", round.(post.shape_weights; digits = 3))
 end

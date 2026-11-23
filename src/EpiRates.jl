@@ -6,10 +6,11 @@ using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirich
                      logccdf, logcdf, logdiffcdf, logpdf, ncategories, probs, truncated
 using DynamicPPL: @addlogprob!, @model, returned, to_submodel
 using LogExpFunctions: logit, logsumexp, softmax
-using MCMCDiagnosticTools: ess, rhat
+using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
 using Random: Random, AbstractRNG
 using SciMLPublic: @public
-using Statistics: Statistics, mean, median, quantile
+using Statistics: Statistics, mean, median, quantile, std
+using StatsBase: StatsBase, summarystats
 using Turing: MCMCSerial, MCMCThreads, NUTS, sample
 import StatsAPI: fit
 
@@ -29,14 +30,14 @@ include("inference/fit.jl")
 
 ## Exports ##
 
-export fit, median
+export fit, mean, median, rhat, ess, summarystats
 export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough, incidence_peak
 export growth_rate, log_incidence, incidence
 export FixedShape, DiscreteShape, ContinuousShape
 export Durations, InflectionTimes, Fractions, Amplitudes, Areas
 export PastWave, CurrentWave, Waves, segment
 export DefaultPrior, IndependentPrior
-export WaveModel, WavePosterior, turing_model, fit_info, shape_weights
+export WaveModel, WavePosterior, turing_model, shape_weights
 export NUTS
 
 @public AbstractShapeSpec, AbstractAmplitudeParametrisation, AbstractTimeParametrisation,
