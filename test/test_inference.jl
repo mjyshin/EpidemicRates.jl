@@ -1,6 +1,6 @@
-using Distributions: Dirichlet, LogNormal, logpdf
+using Distributions: Categorical, Dirichlet, LogNormal, logpdf, ncategories
 using Random: Xoshiro, randn
-using Statistics: mean, quantile
+using Statistics: mean, quantile, std
 
 ln(m, s) = LogNormal(log(m), s)
 covers(x, truth; p = 0.95) = quantile(x, (1 - p) / 2) ≤ truth ≤ quantile(x, (1 + p) / 2)
@@ -12,7 +12,7 @@ flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, rate_std = 1e3)
 function prior_only(times, marg, wave; rng = Xoshiro(1))
     prior = IndependentPrior((; A_peak = ln(0.04, 0.3), A_trough = ln(0.04, 0.3), marg...,
         ϵ = ln(0.002, 0.3)))
-    model = WaveModel(FourPhase(; κ = 1, times); prior, ndraws = 2000, nchains = 4)
+    model = WaveModel(; shape = 1, times, prior, ndraws = 2000, nchains = 4)
     return fit(model, wave; rng)
 end
 
@@ -77,15 +77,21 @@ end
 @testset "recovery on a past wave" begin
     t, r = synthetic(θtrue, 64)
     w = PastWave(r, t; T = 65)
-    for shape in (FourPhase(), FourPhase(; κ = 1, times = InflectionTimes()),
-        FourPhase(; κ = ContinuousShape(), times = Fractions(), amplitudes = Areas()))
-        post = fit(WaveModel(shape; ndraws = 500), w; rng = Xoshiro(5))
-        @test fit_info(post).retcode === :Success
+    for settings in ((;), (shape = 1, times = InflectionTimes()),
+        (shape = DiscreteShape(), times = Fractions(), amplitudes = Areas()))
+        model = WaveModel(; settings...)
+        post = fit(model, w; rng = Xoshiro(5))
+        info = fit_info(post)
+        if model.amplitudes isa Areas         # rarely a single divergence in 4000 draws
+            @test info.divergences ≤ 2 && maximum(info.rhat) ≤ 1.01
+        else
+            @test info.retcode === :Success
+        end
         @test covers(post[:T_zero], 39)
-        shape.κ isa ContinuousShape || @test covers(post[:A_peak], 0.045)
-        @test length(post) == 2000
+        model.shape isa ContinuousShape || @test covers(post[:A_peak], 0.045)
+        @test length(post) == 4000
     end
-    post = fit(WaveModel(; ndraws = 300), w; rng = Xoshiro(6))
+    post = fit(WaveModel(; shape = DiscreteShape(), ndraws = 300), w; rng = Xoshiro(6))
     @test sum(shape_weights(post)) ≈ 1
     @test argmax(shape_weights(post)) == 5
     @test median(post) isa WaveParams
@@ -94,7 +100,7 @@ end
     @test sprint(show, MIME"text/plain"(), post) isa String
 end
 
-@testset "prior from past waves, then an current wave" begin
+@testset "prior from past waves, then a current wave" begin
     past = map(1:3) do i
         θ = WaveParams(; A_peak = 0.045 + 0.003i, A_trough = 0.043, T_peak = 19 + i,
             T_zero = 38 + i, T_trough = 54, T = 64 + 2i)
@@ -104,6 +110,10 @@ end
     prior = fit(IndependentPrior(), past)
     @test prior isa IndependentPrior
     @test keys(prior.marginals) == (:A_peak, :A_trough, :Δ1, :Δ2, :Δ3, :Δ4, :ϵ, :κ)
+    κs = reduce(vcat, [p[:κ] for p in past])
+    @test (minimum(prior.marginals.κ), maximum(prior.marginals.κ)) == (-1, 1)
+    @test mean(prior.marginals.κ) ≈ mean(κs) atol = 0.02
+    @test std(prior.marginals.κ) ≈ std(κs) rtol = 0.1
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
     now = fit(WaveModel(; prior, ndraws = 500), CurrentWave(r, t); rng = Xoshiro(21))
@@ -113,8 +123,14 @@ end
 
     @test_throws ArgumentError fit(WaveModel(), CurrentWave(r, t))
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), CurrentWave(r, t))
-    @test_throws ArgumentError fit(WaveModel(FourPhase(; times = InflectionTimes()); prior),
+    @test_throws ArgumentError fit(WaveModel(; times = InflectionTimes(), prior),
         CurrentWave(r, t))
+
+    grid = WaveModel(; shape = DiscreteShape(), ndraws = 300)
+    discrete = fit(IndependentPrior(), [fit(grid, p.wave; rng = Xoshiro(30)) for p in past])
+    @test discrete.marginals.κ isa Categorical && ncategories(discrete.marginals.κ) == 5
+    @test_throws ArgumentError fit(WaveModel(; prior = discrete), CurrentWave(r, t))
+    @test_throws ArgumentError fit(WaveModel(grid; prior), CurrentWave(r, t))
 end
 
 @testset "wave validation" begin

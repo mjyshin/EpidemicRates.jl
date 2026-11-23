@@ -2,10 +2,10 @@ module EpiRates
 
 ## Dependencies ##
 
-using Distributions: Categorical, Dirichlet, LogNormal, Uniform, logccdf, logcdf, logdiffcdf, logpdf,
-                     ncategories, probs, truncated
+using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet, LogNormal, Uniform,
+                     logccdf, logcdf, logdiffcdf, logpdf, ncategories, probs, truncated
 using DynamicPPL: @addlogprob!, @model, returned, to_submodel
-using LogExpFunctions: logsumexp, softmax
+using LogExpFunctions: logit, logsumexp, softmax
 using MCMCDiagnosticTools: ess, rhat
 using Random: Random, AbstractRNG
 using SciMLPublic: @public
@@ -22,6 +22,7 @@ include("data/segment.jl")
 
 include("inference/timeparams.jl")
 include("inference/posterior.jl")
+include("inference/wavemodel.jl")
 include("inference/priors.jl")
 include("inference/models.jl")
 include("inference/fit.jl")
@@ -31,7 +32,7 @@ include("inference/fit.jl")
 export fit, median
 export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough, incidence_peak
 export growth_rate, log_incidence, incidence
-export FourPhase, FixedShape, ShapeGrid, ContinuousShape
+export FixedShape, DiscreteShape, ContinuousShape
 export Durations, InflectionTimes, Fractions, Amplitudes, Areas
 export PastWave, CurrentWave, Waves, segment
 export DefaultPrior, IndependentPrior

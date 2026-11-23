@@ -41,7 +41,7 @@ fit_info(post::WavePosterior) = post.info
 """
     shape_weights(post::WavePosterior)
 
-Return the posterior probability of each curvature of a [`ShapeGrid`](@ref), or `nothing` for any other
+Return the posterior probability of each value of a [`DiscreteShape`](@ref), or `nothing` for any other
 shape specification.
 """
 shape_weights(post::WavePosterior) = post.shape_weights

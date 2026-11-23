@@ -128,9 +128,10 @@ end
 end
 
 @testset "shape specifications" begin
-    @test FourPhase(; κ = 1).κ == FixedShape(1.0)
-    @test FourPhase().κ isa ShapeGrid
+    @test WaveModel(; shape = 1).shape == FixedShape(1.0)
+    @test WaveModel().shape isa ContinuousShape
+    @test WaveModel(WaveModel(); shape = DiscreteShape()).shape isa DiscreteShape
     @test_throws DomainError FixedShape(2)
-    @test_throws ArgumentError ShapeGrid([0.0, 0.0])
+    @test_throws ArgumentError DiscreteShape([0.0, 0.0])
     @test_throws DomainError ContinuousShape(0.5, 0.2)
 end

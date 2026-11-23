@@ -94,20 +94,20 @@ Names are ASCII, and the paper's symbols go in docstrings:
 | (rate peak, Δ₁) | `rate_peak` |
 | (incidence peak, T_zero) | `incidence_peak` (one name for one meaning) |
 
-`legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `FourPhase(κ = 1)` with inflection-time
+`legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `WaveModel(shape = 1)` with inflection-time
 parametrisation and `IndependentPrior(LogNormal)`.
 
 ## 3. Types (implemented in phase 1; see §12)
 
 ```julia
 WaveParams{T<:Real}         # A_peak, A_trough, Δ::NTuple{4}, κ; keyword constructor from inflection times or Δ
-FourPhase(; κ, times, amplitudes)
-  κ          :: FixedShape(κ) | ShapeGrid(κs) | ContinuousShape(lo, hi)   (a number means FixedShape)
+WaveModel(; shape, times, amplitudes, prior, sampler, ndraws, nchains)   # FourPhase was folded in
+  shape      :: FixedShape(κ) | DiscreteShape(κs) | ContinuousShape(lo, hi) (default; a number means FixedShape)
   times      :: Durations() | InflectionTimes() | Fractions()                     (AbstractTimeParametrisation)
   amplitudes :: Amplitudes() | Areas()                                      (AbstractAmplitudeParametrisation)
-PastWave, CurrentWave   # (t, r, σ, bias) on the wave clock; T known vs censored at tlast
-DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, shape, wave) → NamedTuple
-WaveModel(shape; prior, sampler, ndraws, nchains)
+PastWave, CurrentWave   # (rate_mean, t; rate_std, rate_bias, i) on the wave clock; T known vs censored at tlast
+DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, model, wave) → NamedTuple
+                                 # fitted κ prior: rescaled Beta (continuous) or Categorical (discrete)
 WavePosterior               # draws::Vector{WaveParams}, ϵ, shape_weights, chain, info (fit_info)
 ```
 
@@ -221,8 +221,8 @@ waves.past; waves.current; waves.starts         # fields t, rate_mean, rate_std,
 w = CurrentWave(waves.current; rate_std)            # replace the revision error afterwards
 
 ## 4. Shape and parameters ##
-shape = FourPhase(;
-    κ          = ShapeGrid(-1:0.5:1),        # summed out (default); κ = 1.0 fixed; Continuous(-1, 1)
+settings = (;
+    shape      = ContinuousShape(),          # default; DiscreteShape(-1:0.5:1) summed out; 1.0 fixed
     times      = Durations(),                # E1: InflectionTimes(), Durations(), Fractions(), …
     amplitudes = Amplitudes(),               # E1: Areas() = log(x_peak/x₀), log(x_trough/x_peak)
 )
@@ -231,7 +231,7 @@ growth_rate(θ, t); log_incidence(θ, t); incidence(θ, t; anchor = (t_a, x_a))
 rate_peak(θ); zerotime(θ); troughtime(θ); duration(θ)  # inflection times; zerotime = incidence peak time
 
 ## 5. Fitting ##
-model = WaveModel(shape;
+model = WaveModel(; settings...,
     prior    = DefaultPrior(),               # weakly informative; IndependentPrior / HierarchicalPrior later
     residual = WhiteResidual(),              # GPResidual(kernel) later (§8.1)
     fixed    = (;),                          # e.g. (; δ = 0.0) once the start shift exists (§8.2)
@@ -293,7 +293,8 @@ example used future vintages.
 ```text
 src/EpiRates.jl              # explicit `using X: a, b`; exports; @public
 src/common.jl                # validation, show helpers
-src/shape.jl                 # FourPhase, g_κ, growth_rate, log_incidence, incidence, inflections
+src/shape.jl                 # g_κ, growth_rate, log_incidence, incidence, shape specs, amplitude coords
+src/inference/wavemodel.jl   # AbstractWavePrior, WaveModel
 src/params.jl                # WaveParams, accessors, show
 src/transforms.jl            # z ↔ y bijections + log-Jacobians per data type
 src/data/waves.jl            # PastWave, CurrentWave, Waves, segment

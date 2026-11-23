@@ -103,22 +103,22 @@ function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ)
     end
 end
 
-_shapegrid(s::FixedShape, _) = ([s.κ], [0.0])
-_shapegrid(s::ShapeGrid, p) = (s.κ, log.(probs(p.κ)))
+_discrete(s::FixedShape, _) = ([s.κ], [0.0])
+_discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
 
-# The rates are r_i ~ Normal(r(t_i; θ) + bias_i, ϵ² + σ_i²). A shape grid is summed out; `lw` keeps the
+# The rates are r_i ~ Normal(r(t_i; θ) + bias_i, ϵ² + σ_i²). A discrete κ is summed out; `lw` keeps the
 # log posterior weight of each κ given the other parameters.
-@model function _wavemodel(w::AbstractWave, shape::FourPhase, p::NamedTuple)
-    a ~ to_submodel(_magnitude(shape.amplitudes, p), false)
-    Δ ~ to_submodel(_timing(shape.times, p, w), false)
+@model function _wavemodel(w::AbstractWave, m, p::NamedTuple)
+    a ~ to_submodel(_magnitude(m.amplitudes, p), false)
+    Δ ~ to_submodel(_timing(m.times, p, w), false)
     ϵ ~ p.ϵ
-    if shape.κ isa ContinuousShape
+    if m.shape isa ContinuousShape
         κ ~ p.κ
         κs = [κ]
-        lw = [_loglik(w, shape.amplitudes, a, Δ, κ, ϵ)]
+        lw = [_loglik(w, m.amplitudes, a, Δ, κ, ϵ)]
     else
-        κs, lw0 = _shapegrid(shape.κ, p)
-        lw = map((κ, l0) -> l0 + _loglik(w, shape.amplitudes, a, Δ, κ, ϵ), κs, lw0)
+        κs, lw0 = _discrete(m.shape, p)
+        lw = map((κ, l0) -> l0 + _loglik(w, m.amplitudes, a, Δ, κ, ϵ), κs, lw0)
     end
     @addlogprob! (; loglikelihood = logsumexp(lw))
     return (; a, Δ, ϵ, κs, lw)

@@ -105,8 +105,8 @@ end
 """
     AbstractShapeSpec
 
-How the curvature `κ` of a [`FourPhase`](@ref) shape is treated in a fit: [`FixedShape`](@ref),
-[`ShapeGrid`](@ref) or [`ContinuousShape`](@ref).
+How a [`WaveModel`](@ref) treats the curvature `κ` of the phase profile: [`FixedShape`](@ref),
+[`DiscreteShape`](@ref) or [`ContinuousShape`](@ref).
 """
 abstract type AbstractShapeSpec end
 
@@ -125,16 +125,16 @@ struct FixedShape <: AbstractShapeSpec
 end
 
 """
-    ShapeGrid(κ = -1:0.5:1)
+    DiscreteShape(κ = -1:0.5:1)
 
-Sum the likelihood over a grid of curvatures, which keeps the target smooth for NUTS and gives the
-posterior weight of each shape ([`shape_weights`](@ref)).
+Let `κ` take one of the given values, summed out of the likelihood, which keeps the target smooth for
+NUTS and gives the posterior weight of each value ([`shape_weights`](@ref)).
 """
-struct ShapeGrid <: AbstractShapeSpec
+struct DiscreteShape <: AbstractShapeSpec
     κ::Vector{Float64}
-    function ShapeGrid(κ = -1:0.5:1)
-        isempty(κ) && throw(ArgumentError("the grid needs at least one κ."))
-        allunique(κ) || throw(ArgumentError("the grid has repeated κ values."))
+    function DiscreteShape(κ = -1:0.5:1)
+        isempty(κ) && throw(ArgumentError("give at least one κ."))
+        allunique(κ) || throw(ArgumentError("the κ values are repeated."))
         all(k -> first(KAPPA_RANGE) ≤ k ≤ last(KAPPA_RANGE), κ) ||
             throw(DomainError(κ, "every κ must lie in $KAPPA_RANGE."))
         return new(collect(Float64, κ))
@@ -144,7 +144,7 @@ end
 """
     ContinuousShape(lower = -1, upper = 1)
 
-Sample `κ` as a continuous parameter on `[lower, upper]`.
+Sample `κ` as a continuous parameter on `[lower, upper]`; the default of [`WaveModel`](@ref).
 """
 struct ContinuousShape <: AbstractShapeSpec
     lower::Float64
@@ -198,29 +198,4 @@ _amplitudes(::Amplitudes, a, _, _) = (a.A_peak, a.A_trough)
 function _amplitudes(::Areas, a, Δ, κ)
     G1 = _profile_integral(one(κ), κ)
     return (a.rise / ((Δ[1] + Δ[2]) * G1), a.fall / ((Δ[3] + Δ[4]) * G1))
-end
-
-## Four-phase wave ##
-
-"""
-    FourPhase(; κ = ShapeGrid(), times = Durations(), amplitudes = Amplitudes())
-
-The four-phase growth-rate wave of [1] as a model to fit: rise to the rate peak, fall to the zero
-crossing, fall to the trough, and return to zero.
-
-- `κ`: a number to fix the curvature, a [`ShapeGrid`](@ref), or a [`ContinuousShape`](@ref).
-- `times`: the coordinates of the prior on the timing ([`Durations`](@ref), [`InflectionTimes`](@ref),
-  [`Fractions`](@ref)).
-- `amplitudes`: the coordinates of the prior on the magnitude ([`Amplitudes`](@ref), [`Areas`](@ref)).
-
-[1] - M. J. Y. Shin, J. Paireau, S. Cauchemez. Epidemics 55, 100908. 2026.
-"""
-struct FourPhase{K <: AbstractShapeSpec, P, A <: AbstractAmplitudeParametrisation}
-    κ::K
-    times::P
-    amplitudes::A
-end
-
-function FourPhase(; κ = ShapeGrid(), times = Durations(), amplitudes = Amplitudes())
-    return FourPhase(_shapespec(κ), times, amplitudes)
 end

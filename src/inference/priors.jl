@@ -1,15 +1,6 @@
 ## Priors ##
 
 """
-    AbstractWavePrior
-
-A prior over the coordinates of a [`FourPhase`](@ref) shape. A subtype implements
-`marginals(prior, shape, wave)`, which returns a `NamedTuple` of distributions keyed by the amplitude
-coordinates, the time coordinates, `:ϵ`, and `:κ` (unless `κ` is fixed).
-"""
-abstract type AbstractWavePrior end
-
-"""
     DefaultPrior(; duration = nothing, spread = 1.0)
 
 Weakly informative prior scaled by the data: log-normal amplitudes centred on half the range of the
@@ -29,20 +20,20 @@ end
 
 _durationscale(p::DefaultPrior, w::PastWave) = something(p.duration, w.T)
 function _durationscale(p::DefaultPrior, ::CurrentWave)
-    isnothing(p.duration) && throw(ArgumentError("an current wave has no duration to scale \
+    isnothing(p.duration) && throw(ArgumentError("a current wave has no duration to scale \
         DefaultPrior: fit a prior to past waves or give DefaultPrior(duration = …)."))
     return p.duration
 end
 
-function marginals(p::DefaultPrior, shape::FourPhase, w::AbstractWave)
+function marginals(p::DefaultPrior, m::WaveModel, w::AbstractWave)
     lo, hi = extrema(w.rate_mean)
     a = (hi - lo) / 2
     a > 0 || throw(ArgumentError("the rates are constant, so they cannot scale DefaultPrior."))
     D = _durationscale(p, w)
     ln(m) = LogNormal(log(m), p.spread)
-    amps = _default_amplitudes(shape.amplitudes, a, D, ln)
-    times = _default_times(shape.times, D, ln)
-    return (; amps..., times..., ϵ = ln(a / 10), _default_shape(shape.κ)...)
+    amps = _default_amplitudes(m.amplitudes, a, D, ln)
+    times = _default_times(m.times, D, ln)
+    return (; amps..., times..., ϵ = ln(a / 10), _default_shape(m.shape)...)
 end
 
 _default_amplitudes(::Amplitudes, a, _, ln) = (A_peak = ln(a), A_trough = ln(a))
@@ -55,7 +46,7 @@ end
 _default_times(::Fractions, D, ln) = (fractions = Dirichlet(4, 2.0), T = ln(D))
 
 _default_shape(::FixedShape) = (;)
-_default_shape(s::ShapeGrid) = (κ = Categorical(length(s.κ)),)
+_default_shape(s::DiscreteShape) = (κ = Categorical(length(s.κ)),)
 _default_shape(s::ContinuousShape) = (κ = Uniform(s.lower, s.upper),)
 
 """
@@ -72,45 +63,53 @@ end
 IndependentPrior(family = LogNormal) = IndependentPrior(family, nothing)
 IndependentPrior(m::NamedTuple) = IndependentPrior(nothing, m)
 
-function marginals(p::IndependentPrior, shape::FourPhase, ::AbstractWave)
+function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
     isnothing(p.marginals) &&
         throw(ArgumentError("the prior is unfitted: use fit(IndependentPrior(…), posteriors)."))
-    need = (coord_names(shape.amplitudes)..., coord_names(shape.times)..., :ϵ,
-        (shape.κ isa FixedShape ? () : (:κ,))...)
+    need = (coord_names(m.amplitudes)..., coord_names(m.times)..., :ϵ,
+        (m.shape isa FixedShape ? () : (:κ,))...)
     missing_keys = filter(k -> !haskey(p.marginals, k), need)
     isempty(missing_keys) || throw(ArgumentError("the prior lacks the coordinates \
-        $(missing_keys) of this shape; fit it with the same `times` and `amplitudes`."))
-    _check_shapeprior(shape.κ, get(p.marginals, :κ, nothing))
+        $(missing_keys) of this model; fit it with the same `times` and `amplitudes`."))
+    _check_shapeprior(m.shape, get(p.marginals, :κ, nothing))
     return NamedTuple{need}(map(k -> p.marginals[k], need))
 end
 
-_check_shapeprior(::AbstractShapeSpec, _) = nothing
-function _check_shapeprior(s::ShapeGrid, d)
+_check_shapeprior(::FixedShape, _) = nothing
+function _check_shapeprior(::ContinuousShape, d)
+    d isa ContinuousUnivariateDistribution || throw(ArgumentError("a continuous κ needs a continuous \
+        prior; this prior was fitted with a discrete κ."))
+    return nothing
+end
+function _check_shapeprior(s::DiscreteShape, d)
+    d isa Categorical || throw(ArgumentError("a discrete κ needs a Categorical prior; this prior was \
+        fitted with a continuous κ."))
     ncategories(d) == length(s.κ) || throw(ArgumentError("the prior weighs \
-        $(ncategories(d)) shapes but the grid has $(length(s.κ))."))
+        $(ncategories(d)) values of κ but the shape has $(length(s.κ))."))
     return nothing
 end
 
 """
-    fit(prior::IndependentPrior, posteriors; shape = first(posteriors).model.shape, floor = 1e-3)
+    fit(prior::IndependentPrior, posteriors; model = first(posteriors).model, floor = 1e-3)
 
 Fit the prior to the pooled posterior draws of past waves, with equal weight per wave: each
-coordinate's marginal by maximum likelihood in `prior.family`, the phase fractions by a Dirichlet,
-and the shape weights of a [`ShapeGrid`](@ref) as the mean posterior weight.
+coordinate's marginal by maximum likelihood in `prior.family`, the phase fractions by a Dirichlet, a
+continuous `κ` by a Beta rescaled to its interval, and the weights of a discrete `κ` as the mean
+posterior weight.
 
 !!! note
-    Shape weights below `floor` are raised to it, so no shape on the grid is excluded for good.
+    Weights of a discrete `κ` below `floor` are raised to it, so no value is excluded for good.
 """
 function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior};
-        shape::FourPhase = first(posts).model.shape, floor::Real = 1e-3)
+        model::WaveModel = first(posts).model, floor::Real = 1e-3)
     isnothing(p.family) && throw(ArgumentError("give a distribution family to fit."))
     isempty(posts) && throw(ArgumentError("no posteriors to fit the prior to."))
     n = minimum(length, posts)
     θs = reduce(vcat, [post.draws[round.(Int, range(1, length(post), n))] for post in posts])
     ϵs = reduce(vcat, [post.ϵ[round.(Int, range(1, length(post), n))] for post in posts])
-    amps = _fit_coords(p.family, shape.amplitudes, θs)
-    times = _fit_coords(p.family, shape.times, θs)
-    κ = _fit_shape(shape.κ, posts, floor)
+    amps = _fit_coords(p.family, model.amplitudes, θs)
+    times = _fit_coords(p.family, model.times, θs)
+    κ = _fit_shape(model.shape, posts, θs, floor)
     return IndependentPrior(p.family, (; amps..., times..., ϵ = fit(p.family, ϵs), κ...))
 end
 
@@ -122,11 +121,15 @@ end
 _fit_coord(family, _, x::Vector{<:Real}) = fit(family, x)
 _fit_coord(_, _, x::Vector{<:AbstractVector}) = fit(Dirichlet, reduce(hcat, x))
 
-_fit_shape(::FixedShape, _, _) = (;)
-_fit_shape(s::ContinuousShape, _, _) = (κ = Uniform(s.lower, s.upper),) # TODO learn κ from past waves
-function _fit_shape(s::ShapeGrid, posts, floor)
-    all(post -> length(post.shape_weights) == length(s.κ), posts) ||
-        throw(ArgumentError("the posteriors were fitted on a different shape grid."))
+_fit_shape(::FixedShape, _, _, _) = (;)
+function _fit_shape(s::ContinuousShape, _, θs, _)
+    w = s.upper - s.lower
+    u = [clamp((θ.κ - s.lower) / w, eps(), 1 - eps()) for θ in θs]
+    return (κ = s.lower + w * fit(Beta, u),)
+end
+function _fit_shape(s::DiscreteShape, posts, _, floor)
+    all(post -> !isnothing(post.shape_weights) && length(post.shape_weights) == length(s.κ), posts) ||
+        throw(ArgumentError("the posteriors were fitted with different values of κ."))
     w = max.(mean(post.shape_weights for post in posts), floor)
     return (κ = Categorical(w ./ sum(w)),)
 end
