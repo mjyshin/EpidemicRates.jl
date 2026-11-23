@@ -1,11 +1,13 @@
 ## Plotting ##
 
 # Recipes for Plots.jl: `plot(post)` and `plot(fc)`. Bands are central posterior intervals at the
-# levels `sig`, as in TimeSeriesDecompositions.
+# levels `sig`, as in TimeSeriesDecompositions, each with opacity 1/(number of levels + 1) so that they stack.
+
+_alpha(sig) = 1 / (length(unique(sig)) + 1)
 
 function _bands(X, sig)
     med = [median(c) for c in eachcol(X)]
-    bands = map(sort(collect(sig); rev = true)) do p
+    bands = map(sort(unique(sig); rev = true)) do p
         lo = [quantile(c, (1 - p) / 2) for c in eachcol(X)]
         hi = [quantile(c, (1 + p) / 2) for c in eachcol(X)]
         (lo, hi)
@@ -68,7 +70,7 @@ _estimate_times(r, w, tend, npoints, residual) =
                 label := ""
                 linewidth := 0
                 fillrange := hi
-                fillalpha --> 0.25
+                fillalpha --> _alpha(sig)
                 seriescolor --> color
                 tg, lo
             end
@@ -103,7 +105,7 @@ const _GUIDES = (rate = "Growth rate", log_incidence = "Log incidence", incidenc
                 label := ""
                 linewidth := 0
                 fillrange := hi
-                fillalpha --> 0.25
+                fillalpha --> _alpha(sig)
                 seriescolor --> color
                 fc.t[idx], lo
             end

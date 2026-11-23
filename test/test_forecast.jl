@@ -116,6 +116,10 @@ RecipesBase.is_key_supported(::Symbol) = true
     @test labels(series) == ["", "Data", "", "", "Estimate"]
     @test series[1].plotattributes[:fillrange] == post.wave.rate_mean .+ 0.002
     @test series[5].plotattributes[:seriescolor] == 1
+    @test series[3].plotattributes[:fillalpha] == 1 / 3
+    three = RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.5, 0.8, 0.9, 0.9]), post)
+    @test count(x -> haskey(x.plotattributes, :fillrange) && x.plotattributes[:seriescolor] == 1, three) == 3
+    @test three[3].plotattributes[:fillalpha] == 1 / 4
     @test labels(RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.9]), post)) ==
           ["", "Data", "", "Estimate"]
 
