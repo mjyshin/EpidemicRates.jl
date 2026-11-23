@@ -7,18 +7,16 @@ The waves of one series, from [`segment`](@ref):
 
 - `past::Vector{PastWave}`: the finished waves, oldest first;
 - `current::CurrentWave`: the wave in progress at the end of the series;
-- `starts`: the start time of every wave, in the units of the input times;
-- `indices`: the positions in the input series of the observations of every wave, the current one last,
-  to slice other series aligned with it.
+- `starts`: the start time of every wave, in the units of the input times.
 
-The waves are on the wave clock, `t = 0` at the start, and carry no revision error; add it with, e.g.,
-`CurrentWave(waves.current; std)`.
+The waves are on the wave clock, `t = 0` at the start. Each wave's `i` holds the positions of its
+observations in the input series, to slice other series aligned with it. The waves carry no revision
+error; add it with, e.g., `CurrentWave(waves.current; std = rate_std[waves.current.i])`.
 """
 struct Waves{P <: PastWave, C <: CurrentWave}
     past::Vector{P}
     current::C
     starts::Vector{Float64}
-    indices::Vector{UnitRange{Int}}
 end
 
 Base.length(waves::Waves) = length(waves.past) + 1
@@ -39,7 +37,7 @@ times where `r` crosses zero upwards, interpolated linearly between observations
 [`Waves`](@ref) of the past waves between consecutive starts and the current wave after the
 last; observations before the first start are dropped.
 
-- `t`: increasing numeric times, by default the indices; give them when observations are missing.   the order, rates first, unlike [`PastWave`](@ref)`(t, r)`.
+- `t`: increasing numeric times, by default the indices; give them when observations are missing.
 - `min_duration`: starts closer than this are merged by keeping the deepest minimum of the log incidence,
   the integral of `r`.
 - `starts`: the wave starts themselves, in the units of `t`, in place of the zero crossings.
@@ -64,11 +62,11 @@ function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n) for k in eachindex(s)]
     past = map(1:(length(s) - 1)) do k
         i = indices[k]
-        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], start = s[k])
+        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], start = s[k], i)
     end
     i = last(indices)
-    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), start = last(s))
-    return Waves(past, current, s, indices)
+    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), start = last(s), i)
+    return Waves(past, current, s)
 end
 
 function _upcrossings(t, r)

@@ -21,7 +21,7 @@ end
     @test waves.starts ≈ starts3 atol = 0.1
     @test [w.T for w in waves.past] ≈ duration.(waves3[1:2]) atol = 0.1
     @test waves.current.tlast ≈ 181 - starts3[3] atol = 0.1
-    @test waves.indices == [11:74, 75:144, 145:181]
+    @test [w.i for w in waves.past] == [11:74, 75:144] && waves.current.i == 145:181
     @test waves.past[1].t == (11:74) .- waves.starts[1]
     @test waves.past[2].rate == r[75:144]
     @test waves.past[2].start == waves.starts[2]
@@ -43,7 +43,7 @@ end
     keep = setdiff(1:181, [9, 10, 11, 12, 40, 41, 75, 120])
     waves = segment(r[keep], keep)
     @test waves.starts ≈ starts3 atol = 0.5          # a gap straddles the first crossing
-    @test keep[waves.indices[2]] == setdiff(76:144, [120])
+    @test keep[waves.past[2].i] == setdiff(76:144, [120])
     @test waves.current.tlast ≈ 181 - waves.starts[3]
     @test_throws ArgumentError segment(r[keep], reverse(keep))
     @test_throws DimensionMismatch segment(r, 1:10)
@@ -62,9 +62,16 @@ end
 @testset "revision error is added to a wave afterwards" begin
     waves = segment(series(181))
     s = collect(range(0.001, 0.01; length = 181))
-    w = CurrentWave(waves.current; std = s[last(waves.indices)])
+    w = CurrentWave(waves.current; std = s[waves.current.i])
     @test w.std == s[145:181] && w.rate == waves.current.rate && w.tlast == waves.current.tlast
+    @test w.i == waves.current.i && PastWave(waves.past[1]; bias = 0).i == 11:74
     c = PastWave(waves.past[1]; bias = 0.001)
     @test all(==(0.001), c.bias) && c.T == waves.past[1].T && c.start == waves.past[1].start
     @test_throws DimensionMismatch CurrentWave(waves.current; std = s)
+end
+
+@testset "a wave built by hand indexes itself" begin
+    @test PastWave([0.1, 0.2, -0.1], [0, 1, 2]; T = 3).i == 1:3
+    @test CurrentWave([0.1, 0.2], [0, 1]; i = 5:6).i == 5:6
+    @test_throws DimensionMismatch CurrentWave([0.1, 0.2], [0, 1]; i = 5:7)
 end
