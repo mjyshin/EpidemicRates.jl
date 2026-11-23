@@ -16,17 +16,18 @@ end
 
 @testset "segment at the upward zero crossings" begin
     r = series(181)
-    h = segment(r; σ = 0.002)
+    h = segment(r)
     @test length(h) == 3
     @test h.starts ≈ starts3 atol = 0.1
     @test [w.T for w in h.complete] ≈ duration.(waves3[1:2]) atol = 0.1
     @test h.ongoing.tlast ≈ 181 - starts3[3] atol = 0.1
-    @test first(h.complete[1].t) ≈ 11 - h.starts[1]
-    @test all(w -> all(==(0.002), w.σ), h.complete)
+    @test h.indices == [11:74, 75:144, 145:181]
+    @test h.complete[1].t == (11:74) .- h.starts[1]
+    @test h.complete[2].r == r[75:144]
     @test h.complete[2].start == h.starts[2]
-    @test sum(length, h.complete) + length(h.ongoing) == 181 - 10
+    @test all(w -> all(iszero, w.σ), h.complete)
+    @test segment(1:181, r).starts == h.starts
     @test sprint(show, MIME"text/plain"(), h) isa String
-    @test segment(r; logx = cumsum(r)).starts == h.starts
 end
 
 @testset "segment merges starts closer than min_duration" begin
@@ -37,6 +38,17 @@ end
     @test segment(r; min_duration = 30).starts ≈ starts3 atol = 0.1
 end
 
+@testset "segment with missing observations" begin
+    r = series(181)
+    keep = setdiff(1:181, [9, 10, 11, 12, 40, 41, 75, 120])
+    h = segment(keep, r[keep])
+    @test h.starts ≈ starts3 atol = 0.5          # a gap straddles the first crossing
+    @test keep[h.indices[2]] == setdiff(76:144, [120])
+    @test h.ongoing.tlast ≈ 181 - h.starts[3]
+    @test_throws ArgumentError segment(reverse(keep), r[keep])
+    @test_throws DimensionMismatch segment(1:10, r)
+end
+
 @testset "segment at given starts" begin
     r = series(181)
     g = segment(r; starts = [90.0, 20.0, 500.0])
@@ -44,17 +56,15 @@ end
     @test g.complete[1].T == 70 && g.complete[1].t == 0:69
     @test_throws ArgumentError segment(fill(0.01, 50))
     @test_throws ArgumentError segment([0.1])
-    @test_throws DimensionMismatch segment(r; σ = [1.0])
     @test_throws DomainError segment(r; min_duration = -1)
 end
 
-@testset "segment with missing observations" begin
-    r = series(181)
-    keep = setdiff(1:181, [9, 10, 11, 12, 40, 41, 75, 120])
-    h = segment(r[keep]; t = keep)
-    @test h.starts ≈ starts3 atol = 0.5          # a gap straddles the first crossing
-    @test h.complete[2].t == keep[75 .≤ keep .< 145] .- h.starts[2]
-    @test h.ongoing.tlast ≈ 181 - h.starts[3]
-    @test_throws ArgumentError segment(r[keep]; t = reverse(keep))
-    @test_throws DimensionMismatch segment(r; t = 1:10)
+@testset "revision error is added to a wave afterwards" begin
+    h = segment(series(181))
+    σ = collect(range(0.001, 0.01; length = 181))
+    w = OngoingWave(h.ongoing; σ = σ[last(h.indices)])
+    @test w.σ == σ[145:181] && w.r == h.ongoing.r && w.tlast == h.ongoing.tlast
+    c = CompleteWave(h.complete[1]; bias = 0.001)
+    @test all(==(0.001), c.bias) && c.T == h.complete[1].T && c.start == h.complete[1].start
+    @test_throws DimensionMismatch OngoingWave(h.ongoing; σ = σ)
 end

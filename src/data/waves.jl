@@ -52,6 +52,18 @@ struct OngoingWave{S} <: AbstractWave
     end
 end
 
+"""
+    CompleteWave(w::CompleteWave; σ = w.σ, bias = w.bias)
+    OngoingWave(w::OngoingWave; σ = w.σ, bias = w.bias)
+
+Copy the wave `w` with its revision error replaced, e.g. `OngoingWave(h.ongoing; σ = σr[last(h.indices)])`
+for a [`WaveHistory`](@ref) `h`.
+"""
+CompleteWave(w::CompleteWave; σ = w.σ, bias = w.bias) =
+    CompleteWave(w.t, w.r; T = w.T, σ, bias, start = w.start)
+OngoingWave(w::OngoingWave; σ = w.σ, bias = w.bias) =
+    OngoingWave(w.t, w.r; tlast = w.tlast, σ, bias, start = w.start)
+
 function _check_series(t, r, σ, bias)
     n = length(t)
     n > 0 || throw(ArgumentError("a wave needs at least one observation."))
