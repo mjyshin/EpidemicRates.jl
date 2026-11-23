@@ -1,0 +1,495 @@
+# EpiRates.jl: refactoring design (rev. 2, 2026-11-23)
+
+This package implements Shin, Paireau & Cauchemez (2026), *Epidemics* 55, 100908: a four-phase growth-rate wave
+model, priors learned from past waves, and real-time forecasting. This note is a plan for rewriting it to the
+standard of the user's refactored packages (TimeSeriesDecompositions, DelayDynamics, QuantileDistributions) and
+of SciML / JuliaGPs / Turing / MLJ / Lux.
+
+Rev. 2 includes an external critical review of rev. 1. The rev-1 mistakes that review found are listed in §11,
+so they are not reintroduced.
+
+## 0. Status before the refactor
+
+Done on 2026-11-23 (uncommitted):
+- **Compat bounds.** They were pinned to exact patch versions; they are now semver ranges. `LinearAlgebra = "1.12.0"`
+  contradicted `julia = "1.10"` and is now `"1"`.
+- **Package versions.** Turing 0.42.9 → 0.49.0, Distributions 0.25.135, StatsBase 0.34.14, KernelDensity 0.6.13,
+  Parameters 0.13.1.
+- **Minimal port for Turing ≥ 0.48.** Turing removed per-variable `MH(:x => proposal)`. `get_sampler` now builds
+  `Gibbs(:x => MH(σ²·I₁), ...)`: a random walk in linked space, with default scales resized for that space.
+  `returned(model, chain)` now returns a `DimMatrix`, so it is wrapped in `Array`.
+- **Supported Julia versions.** The package supports LTS (1.10) and the current release (1.13), like its sibling packages.
+  - Compat is `julia = "1.10"`. Check locally with `julia +1.10` and `julia +release`. The CI matrix is `1.10`/`1.13`/`pre`.
+  - Turing, DynamicPPL and Bijectors need ≥ 1.10.8, which the resolver enforces.
+  - No language features newer than 1.10 (e.g. `public`). Use SciMLPublic's `@public`, as DelayDynamics does.
+  - Verified: the same versions and the same posterior on 1.10.12 and 1.13.0.
+- **Synthetic check.** On a wave-3-like truth with noise sd 0.002, both `legacy_past` and `sample_past` recover the
+  truth: `T_zero` 90% CI [38.6, 39.4], truth 39.
+
+**Performance baseline.** Measured after compilation, on one synthetic wave, with 4 seeds for NUTS. The priors
+differ: the legacy ϵ prior is informative.
+
+| | per log-density evaluation | wall time | min bulk ESS / s |
+|---|---|---|---|
+| legacy Gibbs (single-site RW-MH) | 68 µs | 13.8 s / 3000 it | ≈ 17 |
+| prototype (one vector, NUTS, ForwardDiff) | 1.2 µs | 0.2 s / 2500 it | ≈ 5000–6900 |
+
+**Turing vs AdvancedHMC** (measured 2026-11-23; `scratchpad/cmp/`; same wave, same prior, same posterior):
+- **Load time:** `using Turing` takes 1.9 s; the AdvancedHMC stack takes 0.7 s.
+- **Time-to-first-result:** 9.3 s vs 5.6 s.
+- **Per fit after compilation:** 0.14 s with a named-variable Turing `@model`, vs 0.21–0.24 s.
+- **Readability:** the hand-written log density picked up an index bug (amplitudes read as fractions) that named
+  variables make impossible.
+- **Decision:** Turing. The startup cost is paid once per session, and PrecompileTools reduces it.
+
+- About 300× in ESS/s overall, and about 57× of that is the likelihood rewrite alone.
+- The 25–49 s quoted in rev. 1 was mostly compilation. Time-to-first-result is what matters for a daily script, so the
+  rewrite gets a PrecompileTools workload, measured separately.
+- The prototype had 4 divergences on 1 seed out of 4. These are monitored, not ignored.
+
+## 1. Audit of the current code
+
+1. **The model spec, its parameter values and the inference settings are mixed together.** `TimeParam` holds the
+   shape values, `c1..c4`, `ϵ1..ϵ4` and an unused `l`. Choices are encoded as `NaN` sentinels (`T_fixed=NaN`, proposal
+   `NaN` = "don't sample"), positional slices (`θ̄[7:10]`) and a `Param::Type` keyword.
+2. **Two parametrisations (`TimeParam`/`DeltaParam`) with near-duplicate `@model`s**, ×2 for `legacy`, plus
+   `*Prior`, `get_prior`, `get_sampler` and `get_distribution`. Adding a parameter touches about 12 places.
+3. **Abstract `::Real` fields.** `r̂(t, ::DeltaParam)` converts to `TimeParam` (keyword constructor plus `@assert`)
+   once per time point.
+4. **The discrete `c` rules out gradient-based samplers**, and the `−Inf` guards make the target discontinuous.
+5. **Truncation bounds that depend on other parameters, with no normalising factor.** In `mcmc.jl`,
+   `T ~ truncated(ρ.T, lower=max(T_min, T_trough))`, and the legacy `DeltaParam` does the same with `ΔT1`. The
+   "the wave has not ended" censoring is therefore wrong (§4.2). The legacy `TimeParam` model samples `T` first,
+   against a constant bound, and is fine.
+6. **The prior hand-off is ad hoc:**
+   - exactly 200 draws per wave are subsampled (`@assert ≥ 200`);
+   - the marginals are independent;
+   - ϵ is hard-truncated to the past mean ± 1 sd.
+7. **Exported Unicode names return plot-shaped NamedTuples.** The parameter structs also implement
+   `Base.iterate`/`getindex`, and `mean`/`median` round the `c`s by position.
+8. **`@assert` is used for validation; there are no tests; and the periodic `mod(t, T)` silently repeats the wave.**
+9. **The rest of the pipeline lives in EndemicWaves.jl:** wave segmentation, revision error, forecasting and WIS.
+
+## 2. Scope and naming
+
+**EpiRates owns:**
+- the wave shape;
+- the wave parameters;
+- segmentation of one vintage's series into waves;
+- the revision-error model;
+- Bayesian fits of single waves and of priors across waves;
+- forecasting and scoring.
+
+**Smoothing is out of scope.** The core takes plain vectors `(t, r)` with optional `σ`. TimeSeriesDecompositions
+plugs in through `ext/EpiRatesTimeSeriesDecompositionsExt.jl`, which also passes on that package's posterior
+standard deviation of the rate.
+
+Names are ASCII, and the paper's symbols go in docstrings:
+
+| old name | new name |
+|---|---|
+| `r̂` | `growthrate` (`rate` would clash with the exported `Distributions.rate`) |
+| `R̂` | `logincidence` |
+| `x̂` | `incidence` |
+| (rate peak, Δ₁) | `ratepeak` |
+| (incidence peak, T_zero) | `incidencepeak` (one name for one meaning) |
+
+`legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `FourPhase(κ = 1)` with knot-time
+parametrisation and `IndependentPrior(LogNormal)`.
+
+## 3. Types (kept minimal: an abstract type appears only when there is a second subtype)
+
+```julia
+FourPhase(; κ = 1.0)        # κ::Real fixed, or κ = Free(); profile g_κ(u) = κ·sin(πu/2) + (1−κ)·u, κ ∈ [0,1]
+WaveParams{T<:Real}         # A_peak, A_trough, Δ₁..Δ₄, κ (the only home of κ's value); no field iteration
+CompleteWave, OngoingWave   # (t, r, σ) on the wave clock; T known vs censored at t_last
+WaveHistory                 # one vintage τ: Vector{CompleteWave}, OngoingWave, absolute dates, wave starts
+EmpiricalRevision           # bias μ(s) and sd σ(s) of r^(τ)_{τ−s} − r^(τ+H)_{τ−s}, s = 0..h, from vintages ≤ τ
+AbstractWavePrior           # contract: logpdf(prior, y) on the canonical space y (§4.1)
+├── DefaultPrior            # weakly informative; for retrospective fits
+└── IndependentPrior        # product of marginals on y, fitted to pooled past-wave posterior draws
+WaveModel                   # shape + prior + sampler settings (instance, like TSD's GaussianProcess(optimizer=…))
+WavePosterior               # draws (draw × dim) in y, data, diagnostics; `fitinfo` SciML-style retcode
+WaveForecast                # draws (draw × time) of the incidence, rate and anchor; peak statistics
+```
+
+**Shape profile.**
+- Phases I and III use g(u). Phases II and IV use the **reflection g(1−u)**, not 1−g(u); a regression test pins this.
+- κ = 1 is the paper's quarter-sine, which is exact to about 1e-17 (checked). κ = 0 is linear. The value is
+  monotone and smooth in κ.
+- Restricting κ to [0, 1] removes rev. 1's kink at κ = 0. It covers "flu is less rounded than COVID" and leaves
+  out the concave `c = −1` (see the decision in §10).
+- When κ is free, it is sampled through a logit link. COVID uses κ = 1 fixed, so a free κ never has to estimate a
+  value sitting on the boundary.
+
+## 4. Parametrisation and priors
+
+### 4.1 One canonical prior space
+
+y = (log A_peak, log A_trough, log Δ₁, log Δ₂, log Δ₃, log Δ₄, [logit κ], log ϵ).
+
+Every prior implements only `logpdf(prior, y)`. Each data type supplies its own bijection from an unconstrained z
+to y, with a log-Jacobian, and the sampler works in z:
+- **`CompleteWave` (T observed).** z holds 3 additive-log-ratio coordinates. The map (z, log T) ↔ log Δ₁..₄ is a
+  bijection. Fixing log T gives the conditional prior given the observed T, up to a constant.
+- **`OngoingWave`.** z₁..z₅ map to y₁..y₅ by the identity. Δ₄ = L + exp(z₆), where L = (t_last − T_trough)⁺,
+  with log-Jacobian z₆ − log Δ₄. This gives exactly the censored posterior prior(y)·1{T > t_last}·lik for any
+  prior, including correlated ones (validated by simulation-based calibration, §9).
+
+Both fits share one prior space, so a prior learned from complete waves applies unchanged to the ongoing wave.
+The ordering T_peak < T_zero < T_trough < T holds by construction: durations are positive and the knots are their
+cumulative sums. Location comes from the prior and the initialisation; the mass matrix only rescales.
+
+### 4.2 Censoring
+
+The map in §4.1 replaces both rev. 1's inverse-CDF map (wrong posterior) and the legacy parameter-dependent
+truncation.
+
+**In a Turing `@model`, the same result is:**
+
+```julia
+Δ₄ ~ truncated(D; lower = L)
+@addlogprob! logccdf(D, L)
+```
+
+The second line restores the survival term. Validated against rejection sampling on a toy with a
+parameter-dependent L: E[a] is −0.722 with the line, −0.713 exact, and −0.015 without it (the current code's
+behaviour). In a Monte Carlo check, the exact mean of T_trough is 55.3, while the truncated-prior approaches give
+51.0, which is just the prior. The kink in L at T_trough = t_last affects the gradient on a set of measure zero only.
+
+### 4.3 Prior hand-off from past waves
+
+| prior | status | what it does |
+|---|---|---|
+| `IndependentPrior` | first target | marginals on y fitted to pooled posterior draws |
+| `HierarchicalPrior` | later (§8.3) | the principled one: joint partial pooling over waves |
+
+A plug-in Gaussian-copula covariance fitted to 2–4 point estimates has rank ≤ 3 in about 8 dimensions. It is not
+implemented without strong shrinkage (LKJ), and then only inside the hierarchical model.
+
+## 5. Inference
+
+**Core: one Turing `@model` per data type (`CompleteWave`, `OngoingWave`), with named variables.** This
+replaces the "zoo" of the current code (TimeParam/DeltaParam × legacy/new × past/current):
+- What varies between configurations is passed in as objects (shape, time parametrisation, prior), not as copies
+  of the model.
+- Each model reads like the paper:
+  - `log_A ~ …`
+  - durations `~ …`
+  - `r ~ MvNormal(growthrate.(t, Ref(θ)), …)`
+- Fixed parameters use DynamicPPL's `fix` (for example, `fix(model, (; κ = 1.0))`) instead of `NaN` sentinels.
+- The prior `logpdf` contract of §4.1 still holds, so priors stay interchangeable.
+
+**Sampling.** Turing's `NUTS()` (AdvancedHMC underneath) with ForwardDiff, and `MCMCThreads` for several chains.
+The model holds the sampler settings, as TSD's model holds its optimizer:
+`WaveModel(shape; prior, sampler = NUTS(0.8), ndraws = 2000, nchains = 4)`.
+
+**MAP.** `fit(model, data; method = MAP())`, through Turing's `maximum_a_posteriori`.
+
+**Diagnostics.** MCMCDiagnosticTools gives R-hat, bulk and tail ESS, and divergence counts, all stored in `fitinfo`.
+
+**No warm starts.** Turing's `initial_state` disables adaptation and reuses the previous log density, which would
+silently sample yesterday's posterior. Cold fits take about 0.2 s.
+
+**Revision bias and variance.** The likelihood uses r_t ~ Normal(ĝ(t;θ) + μ_rev(τ−t), ϵ² + σ_rev(τ−t)²). This
+keeps the bias that `rte` estimated and rev. 1 dropped.
+
+**API** (rev. 3). Each step's data is limited to vintage τ.
+
+```julia
+using EpiRates
+
+## 1. Input: vintages from any smoother ##
+v = Vintages(τs, ts, logxs, rs)              # ragged; vintage k ends at τs[k]; plain vectors
+v = Vintages(τs, decomps)                    # ext: any TSD Decomposition (GaussianProcess, X11, STL)
+s = v[τ]                                     # RateSeries(t, logx, r; σ_logx, σ_r) for one vintage
+                                             #   σ_* are filled only by smoothers with a posterior (GP)
+
+## 2. Revision ("real-time") error, smoother-agnostic ##
+rev = fit(EmpiricalRevision(; horizon = 30, settle = 60), v; upto = τ)
+                                             # bias and sd per lag s = 0..horizon, for log x and r;
+                                             # "truth" = the vintage `settle` days later, so only pairs ≤ τ are used
+bias(rev, :r, 0:30); std(rev, :logx, 0:30)
+rev = fit(EmpiricalRevision(; combine = :smoother), v; upto = τ)   # add the smoother's own σ² when it has one (E3)
+
+## 3. Waves at vintage τ ##
+hist = segment(v[τ]; min_duration = 40, revision = rev)            # or minima = [...] supplied by the user
+hist.complete::Vector{CompleteWave}; hist.ongoing::OngoingWave; hist.starts
+w = hist.ongoing                             # wave clock t (with the fractional start offset), r, σ_r, bias, log x
+
+## 4. Shape and parameters ##
+shape = FourPhase(;
+    κ          = ShapeGrid(-1:0.5:1),        # summed out (default); κ = 1.0 fixed; Continuous(-1, 1)
+    times      = Durations(),                # E1: KnotTimes(), Durations(), Fractions(), …
+    amplitudes = Amplitudes(),               # E1: Areas() = log(x_peak/x₀), log(x_trough/x_peak)
+)
+θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54, T = 65, κ = 1.0)
+growthrate(θ, t); logincidence(θ, t); incidence(θ, t; anchor = (t_a, x_a))
+ratepeak(θ); zerotime(θ); troughtime(θ); duration(θ)  # knot times; zerotime = incidence peak time
+
+## 5. Fitting ##
+model = WaveModel(shape;
+    prior    = DefaultPrior(),               # weakly informative; IndependentPrior / HierarchicalPrior later
+    residual = WhiteResidual(),              # GPResidual(kernel) later (§8.1)
+    fixed    = (;),                          # e.g. (; δ = 0.0) once the start shift exists (§8.2)
+    sampler  = NUTS(0.8), ndraws = 2000, nchains = 4,
+)
+past  = [fit(model, w) for w in hist.complete]          # WavePosterior each; T known
+prior = fit(IndependentPrior(LogNormal), past)          # pooled draws → marginals on the canonical space
+post  = fit(WaveModel(model; prior), hist.ongoing)      # censoring "not ended" handled by the data type
+post  = fit(model, w; method = MAP())                   # point estimate via maximum_a_posteriori
+
+fitinfo(post)                                # retcode, R-hat, ESS (bulk/tail), divergences
+post[:T_zero]                                # draws of a named quantity; median(post) → WaveParams
+shapeweights(post)                           # posterior probability of each κ in the grid
+turingmodel(model, w)                        # the DynamicPPL model, for condition/fix/predict by hand
+
+## 6. Forecast ##
+fc = predict(post, 0:28; anchor = Lag(7), nextwave = true)   # WaveForecast; anchor drawn per draw with σ_logx
+fc.t                                         # dates
+quantile(fc, [0.05, 0.25, 0.5, 0.75, 0.95])  # incidence (default target)
+quantile(fc, 0.5; target = :rate)            # or :logincidence
+incidencepeak(fc)                            # (time, value) draws; analytic, with the passed/observed-peak cases
+
+## 7. Evaluation and backtesting (drives E1–E5) ##
+wis(fc, truth); coverage(fc, truth, 0.9)     # interval_score/wis/DEFAULT_SIG as in DelayDynamics
+bt = backtest(model, v; τs, horizons = 1:14, revision = EmpiricalRevision(; horizon = 30))
+                                             # the full real-time loop: revision, segmentation, past fits,
+                                             # prior, current fit, forecast, scores — using vintages ≤ τ only
+summary(bt)                                  # mean WIS per horizon, coverage before/after peak, peak errors
+
+## 8. Plotting (RecipesBase) ##
+plot(hist); plot(post); plot(fc; truth)
+```
+
+Exports are the functions and concrete types above. The abstract types `AbstractWavePrior`,
+`AbstractTimeParametrisation`, `AbstractShapeSpec` and `AbstractResidual` are `@public`, not exported.
+`growthrate` replaces `rate`, which `Distributions` exports.
+
+The vintage is explicit everywhere: segmentation, revision error and the rates all use data up to τ only. Rev. 1's
+example used future vintages.
+
+## 6. Forecasting
+
+- `incidence(θ, t; anchor) = x_a · exp(R(t;θ) − R(t_a;θ))`, with R the closed-form antiderivative.
+  - The anchor x_a is drawn per posterior draw from the trend posterior at t_a (the TSD extension).
+  - The anchor's revision error in log x is modelled like that of r. EndemicWaves did this with `ϵ_smooth_x`.
+- **Incidence peak.** With `WhiteResidual` the peak is at T_zero. There are three cases, ported from EndemicWaves'
+  `forecast`:
+  1. T_zero is still ahead: the peak is analytic, at T_zero.
+  2. T_zero has passed: report the observed peak.
+  3. The observed peak exceeds the forecast: keep the observed one.
+- Beyond the current wave's T, the next wave is drawn explicitly from the prior. This replaces the silent `mod(t, T)`.
+- Storage is draw × time, with `Statistics.quantile!` on columns. Memory is trivial (≈ 0.5 MB), so there is no
+  special engineering.
+- **Known limitation.** The white residual cannot be propagated into the future, so forecasts under `WhiteResidual`
+  are over-confident by construction, as the paper's were. §8.1 addresses this.
+
+## 7. File layout
+
+```text
+src/EpiRates.jl              # explicit `using X: a, b`; exports; @public
+src/common.jl                # validation, show helpers
+src/shape.jl                 # FourPhase, g_κ, growthrate, logincidence, incidence, knots
+src/params.jl                # WaveParams, accessors, show
+src/transforms.jl            # z ↔ y bijections + log-Jacobians per data type
+src/data/waves.jl            # CompleteWave, OngoingWave, WaveHistory, segment
+src/data/revision.jl         # EmpiricalRevision for log x and r (port of EndemicWaves.rte, with bias)
+src/inference/priors.jl      # AbstractWavePrior, Default/Paper/IndependentPrior, fit(prior, posteriors)
+src/inference/models.jl      # the two Turing @models (CompleteWave, OngoingWave)
+src/inference/timeparams.jl  # AbstractTimeParametrisation: knots(p, y) (E1)
+src/inference/fit.jl         # WaveModel, fit, WavePosterior, fitinfo
+src/forecast.jl              # WaveForecast, predict, peak statistics
+src/wis.jl                   # copied from DelayDynamics/src/evaluation/wis.jl with attribution; same names
+src/backtest.jl              # real-time loop over vintages ≤ τ; scores (E1–E5)
+src/data/vintages.jl         # Vintages, RateSeries
+src/plotting.jl              # RecipesBase recipes
+ext/EpiRatesTimeSeriesDecompositionsExt.jl
+test/{runtests, test_shape, test_transforms, test_inference, test_forecast, test_golden, test_quality}.jl
+```
+
+**Conventions** (from DelayDynamics' CONTRIBUTING.md):
+- `.JuliaFormatter.toml` with `style = "sciml"`.
+- Aqua and ExplicitImports in the tests.
+- Comment density under 10%, and imperative docstrings.
+- No type piracy.
+- `ArgumentError`/`DomainError`, never `@assert`.
+
+**Dependencies:**
+- Dropped: Parameters, KernelDensity.
+- Kept: Turing.
+- Added:
+  - StatsAPI, MCMCDiagnosticTools;
+  - ForwardDiff, SciMLPublic, RecipesBase, PrecompileTools;
+  - TimeSeriesDecompositions, as a weak dependency.
+
+## 8. Extensions (roadmap only; no placeholder types until implemented)
+
+1. **ĝ as a GP mean.** `r = ĝ(t;θ) + f + revision noise`, with f ~ GP(0, k_ψ), through AbstractGPs.
+   - The overcounting argument holds: GP-smoothed daily rates are autocorrelated, so an iid likelihood overstates
+     the information.
+   - To make forecasts honest, `predict` must also propagate f beyond τ.
+   - The lengthscale prior must stay below the phase durations, or f and (Δ, κ, A) are confounded (Kennedy–O'Hagan);
+     ϵ then becomes a nugget.
+   - It needs the full revision covariance from §8.4, not a diagonal.
+   - The incidence peak is then no longer at T_zero, so it is computed numerically per draw.
+   - A GP on log y with mean R(t;θ) fitted to the raw counts would replace the separate smoothing and revision steps.
+     For long windows it needs TemporalGPs (O(n)).
+2. **Relaxing the anchor r(t₀) = 0.** There are two forms.
+   - **(a) Intercept, r(t₀) = r₀.** Phase I runs from r₀ to A_peak.
+   - **(b) Start shift δ.** ĝ(t − t₀ − δ), with ĝ = 0 before the latent start, so the anchor stays at the
+     latent start.
+   - **For a small misplacement the two are nearly equivalent** (r₀ ≈ ĝ′(0)·δ). (b) keeps the shape's meaning and
+     avoids the "has the wave started?" problem, because the data window stays fixed at the detected start.
+   - **The prior is learnable from data.** Retrospectively r(t₀) = 0 by construction, because the final
+     segmentation defines t₀. So past waves alone cannot inform δ. The vintages can: δ_τ = t₀^(τ) − t₀^(final),
+     with the same wave re-segmented at each vintage τ, gives an empirical prior for δ as a function of wave age.
+   - **The anchor bites only early**, when the first points are recent (large σ_rev) and the hard constraint
+     dominates them.
+   - In Turing this is one more variable, fixed to 0 by default (`fix(model, (; δ = 0.0))`), so no type is needed.
+   - Identifiability against Δ₁ is checked by simulation-based calibration.
+   - **E5:** real-time scores for the first 1–3 weeks of each wave, with and without δ.
+3. **`HierarchicalPrior`:**
+   - log A, log Δ and log ϵ per wave follow MvNormal(μ, Σ), with an LKJ prior on the correlations;
+   - it is fitted jointly over past and current waves;
+   - it propagates each past wave's posterior uncertainty;
+   - it is the principled home for parameter correlations (a Gaussian copula in y).
+4. **Revision error.**
+   - The full covariance across lags s, from vintages.
+   - A conformal calibration of the scale: the quantile of |r^(τ) − r^(τ+H) − μ|/σ̂ at each lag, divided by z_{1−α/2}.
+     This gives an "equivalent sd".
+
+## 9. Migration plan and tests
+
+0. **Freeze golden outputs before any rewrite:**
+   - the legacy/EndemicWaves posterior medians and 90% CIs for COVID waves 1–4 (Table 1);
+   - the 14-day WIS for waves 3–4 (Fig. 6C), into `test/data/`.
+1. **Shape, params and transforms:**
+   - closed forms against QuadGK;
+   - κ = 1 against the paper's shapes;
+   - the reflection rule;
+   - z ↔ y round trips;
+   - ForwardDiff against finite-difference gradients.
+2. **`CompleteWave` fit with `DefaultPrior`:**
+   - a regression test against the legacy posterior under an identical prior;
+   - ≥ 4 chains, with R-hat and divergence counts.
+3. **`OngoingWave` with the censoring map:** simulation-based calibration, and comparison with rejection sampling.
+4. **Priors:** `IndependentPrior`; compare with the frozen Table 1/Fig. 6 as a sanity check.
+5. **Data layer:**
+   - port `segment` from EndemicWaves `get_waves`, including the fractional start offset `n0`, the minimum-separation
+     filter and user-supplied minima;
+   - `EmpiricalRevision`;
+   - the TSD extension.
+6. **Forecasting, WIS and plotting.**
+   - Measure real-time coverage on synthetic data.
+   - The joint (x, r) likelihood from EndemicWaves is dropped on purpose: x and r are deterministically linked, so
+     using both double-counts the data.
+7. **Delete** `legacy.jl`, `mcmc.jl`, `models.jl`, `proc.jl`, `kde.jl` and `stats.jl`, then measure time-to-first-result.
+8. **Later:** the §8 extensions.
+
+### Real-time test data
+
+`growth-rate_old/output/smoothing/covid/gp_bw-100.jld2` (key `"decomp"`; `gp_bw-50.jld2` is the paper notebooks' variant).
+- **Format.** A plain NamedTuple `(τ, t, y, x, x̃, ϵ, r)`. It loads with JLD2 + Dates only, with no old packages.
+- **Vintages.** 714 daily vintages τ = 2022-02-15 … 2024-01-29, contiguous, each ending at τ. Each holds its full
+  history back to 2020-03-01.
+- **Content.** The decomposition is multiplicative (`x·x̃·ϵ ≈ y` within 1.4%), and `r = d log x/dt` (correlation 1.0
+  with the centred difference of log x).
+- **No per-point posterior sd** is stored, so σ_rev must come from `EmpiricalRevision`, as in the paper.
+
+Uses:
+- **API.** `fit(EmpiricalRevision(...), vintages)` and `segment` accept these ragged `(τ, t, x, r)` vectors directly,
+  without the TSD extension.
+- **Fixture.** The tests cannot read a file outside the repo, so step 0 extracts a compact fixture into `test/data/`:
+  - the revision triangle `r^(τ)_{τ−s}` for s ≤ 30;
+  - the last vintage's `(t, x, r)`;
+  - the vintages spanning waves 3–4.
+- **Stress test.** The data run past the study period, into the 2023 waves where the paper reports that the
+  regularity breaks down.
+
+### Experiments (run on the real-time data, before the API is frozen)
+
+The scoring rule for all three is the same as the use: leave-future-out real-time forecasts over the vintages,
+scored by 14-day WIS, 50%/90% coverage and peak-timing error. Fits to past waves alone (LOO) are secondary.
+
+- **E1, time parametrisation.**
+  - Candidates:
+    - knot times (paper);
+    - durations Δ₁..₄;
+    - fractions of T, plus T;
+    - knot times up to T_trough, plus Δ₄.
+  - They describe the same curves. They differ in which coordinates the prior treats as independent and stable
+    across waves.
+  - Also report the across-wave CV and correlations of the retrospective estimates in each system. The vintages
+    reach Jan 2024, giving more waves than the paper's 4.
+- **E2, phase shape.**
+  - Candidates:
+    - discrete {−1, 0, 1}, marginalised;
+    - continuous κ ∈ [0, 1];
+    - κ = 1 fixed.
+  - Run separately for COVID and flu.
+- **E3, revision error.**
+  - Candidates:
+    - empirical σ_rev(s) from the vintages;
+    - TSD's own posterior sd of the rate, `decomp.rate`;
+    - the two combined.
+  - Compare their calibration of r^(τ) against later vintages.
+
+**E2 pre-check** (`scratchpad/cmp/kappa.jl`; synthetic waves, 4 chains, 0–1 divergences in every case):
+- **κ estimates are pulled inward.** A free κ ~ U(0, 1) on the logit scale is pulled toward the middle at the
+  boundaries (truth 1 → median 0.88 or 0.63; truth 0 → 0.02 or 0.07). It is also pulled at the interior value
+  (truth 0.5 → 0.39 or 0.21).
+- **The cause is weak identification, not the boundary.** κ trades off against A_peak, so the pull happens at the
+  interior value too.
+- **T_zero and A_peak are unbiased** under a free κ and under the summed-out grid {0, ¼, ½, ¾, 1}.
+- **Fixing κ = 1 when it is false biases A_peak** (0.036–0.040 against a truth of 0.045). A wrong fixed shape is the
+  real risk; a free shape is not.
+- **Smooth family across linear:** g_κ(u) = u + κ(sin(πu/2) − u). It is linear in κ, κ = 1 is the paper's sine
+  and κ = 0 is linear, and it is monotone for κ ∈ [−1.75, 1]. κ = −1 is the opposite curvature, 2u − sin(πu/2).
+  This replaces the |κ| blend, which has a kink at linear.
+- **Circular κ = sin φ** (the cycle convex → linear → concave → linear, sampled as κ = v₂/‖v‖ with v ~ N(0, I₂);
+  `scratchpad/cmp/circle.jl`) gives the same posterior up to its implied prior.
+  - That prior is arcsine on κ: more weight on the rounded ends, less on linear.
+  - κ moves slightly toward the ends: truth 1 → median 0.92 vs 0.89 on an interval; 0.70 vs 0.62 at high noise.
+  - A_peak is unchanged.
+  - It is not usable as is: 42–1052 divergences out of 6000 draws in 6 synthetic cases (the interval had 0–20).
+    The likely causes are the double cover (φ and π − φ give the same κ), the turning points of sin, and the
+    funnel at v → 0.
+  - Rejected. A Beta(½, ½)-type prior on the interval gives the same prior effect if it is wanted.
+- **Recommended default:** the summed-out grid. It has no boundary geometry and gives the posterior weight of each
+  shape. A continuous κ is the fallback.
+
+**E1 candidate: area coordinates.** These are a parametrisation, still fitted to r only:
+- log(x_peak/x₀) = R(T_zero);
+- log(x_trough/x_peak) = R(T) − R(T_zero), replacing A_peak and A_trough.
+
+The prior then constrains the implied incidence directly. Integrating r alone produced unrealistic peaks because
+independent priors on amplitudes and durations allow implausible areas. EndemicWaves' `AreaParam` had this idea.
+
+**E4, level dependence.** Is the wave shape regime conditional on the starting level log x(t₀)? The 2023 COVID
+waves started low and broke the regularity.
+- Check the across-wave correlation of the retrospective estimates with log x₀.
+- Test it as a covariate of the prior: μ(log x₀) = μ₀ + B·log x₀, shrunk inside `HierarchicalPrior`.
+- Flu, with about 13 seasons, is the dataset with enough waves to learn B.
+- This learns the (x, r) link from data while fitting r only. The joint latent model (§8.1) remains the long-term route.
+
+To make these one-line swaps, the time parametrisation is a type (`AbstractTimeParametrisation`, with a `knots(p, y)`
+method), so it no longer needs a copy of the model.
+
+## 10. Decisions
+
+- **Settled:** the paper's numbers need not be reproduced exactly. `PaperPrior` is dropped, and the frozen legacy
+  outputs (step 0) become a sanity comparison, not a test.
+- **Settled:** Turing (see §0 measurements).
+- **Open, until E1/E2 report:** the time parametrisation and the shape family.
+
+## 11. Rev-1 mistakes corrected by review (do not reintroduce)
+
+- **Inverse-CDF censoring map.** It omitted the survival factor, so the posterior was wrong.
+- **Two different z-spaces** for complete and ongoing waves, so the prior did not transfer between them.
+- **Turing warm starts.** `initial_state` silently samples the previous posterior.
+- **The claim that knot medians need z-space.** Element-wise medians of ordered variables are always ordered.
+- **SineBlend on [−1, 1].** It has a kink at κ = 0, and its link degenerates at the paper's boundary value κ = 1.
+- **"Laplace()", `InferenceAlgorithm`, `sample(…, MAP())`.** None of these exist in Turing 0.49.
+- **The "2000×" headline.** It included compilation and compared different priors.
+- **A future-vintage leak in the API example.**
