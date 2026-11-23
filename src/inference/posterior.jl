@@ -3,9 +3,12 @@
 """
     WavePosterior
 
-The result of `fit(model::WaveModel, wave)`: posterior draws of [`WaveParams`](@ref) and of the model
-error `ϵ`, with the model, the wave, the Turing chain and convergence diagnostics ([`fit_info`](@ref)).
-Index it by a quantity name for its draws, e.g. `post[:T_zero]`.
+The result of `fit(model::WaveModel, wave)`: posterior draws of the wave and of the model error `ϵ`,
+with the model, the wave, the Turing chain and convergence diagnostics ([`fit_info`](@ref)).
+
+Index it by name for the draws of any quantity, pooled over chains, as for a Turing chain:
+`post[:T_zero]`, `post[:A_peak]`, `post[:κ]`, `post[:ϵ]`. Use `median(post)` for a single
+[`WaveParams`](@ref), and `post.chain` for the per-chain draws. The other fields are internal.
 """
 struct WavePosterior{M, W <: AbstractWave, C}
     model::M
