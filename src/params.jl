@@ -1,104 +1,100 @@
-#=========================#
-#= Parameter definitions =#
-#=========================#
+## Wave parameters ##
 
-@with_kw struct TimeParam
-    A_peak::Real; @assert A_peak > 0
-    A_trough::Real; @assert A_trough > 0
-    T_peak::Real
-    T_zero::Real
-    T_trough::Real
-    T::Real
-    @assert 0 < T_peak < T_zero < T_trough < T
-    c1::Int=1; @assert c1 ∈ [-1, 0, 1]
-    c2::Int=1; @assert c2 ∈ [-1, 0, 1]
-    c3::Int=1; @assert c3 ∈ [-1, 0, 1]
-    c4::Int=1; @assert c4 ∈ [-1, 0, 1]
-    ϵ1::Real=0; @assert ϵ1 ≥ 0
-    ϵ2::Real=0; @assert ϵ2 ≥ 0
-    ϵ3::Real=0; @assert ϵ3 ≥ 0
-    ϵ4::Real=0; @assert ϵ4 ≥ 0
-    l::Real=0; @assert l ≥ 0
+"""
+    WaveParams(; A_peak, A_trough, T_peak, T_zero, T_trough, T, κ = 1.0)
+    WaveParams(; A_peak, A_trough, Δ, κ = 1.0)
+    WaveParams(A_peak, A_trough, Δ::NTuple{4}, κ)
+
+Shape of one wave of the growth rate: the peak and trough amplitudes, the four phase durations
+`Δ = (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)` and the profile curvature `κ`.
+Give either the knot times or the durations. The knot times are increasing by construction.
+
+The profile is ``g_κ(u) = u + κ(\\sin(πu/2) - u)``: `κ = 1` is the quarter sine of [1], `κ = 0` is
+linear, and `κ` must lie in `KAPPA_RANGE`, where ``g_κ`` is monotone.
+
+[1] - M. J. Y. Shin, J. Paireau, S. Cauchemez. "Leveraging regularity in COVID-19 growth rate dynamics
+for epidemic wave forecasting". Epidemics 55, 100908. 2026.
+
+# Examples
+
+```jldoctest
+julia> θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54, T = 65);
+
+julia> knots(θ)
+(T_peak = 21.0, T_zero = 39.0, T_trough = 54.0, T = 65.0)
+```
+"""
+struct WaveParams{T <: Real}
+    A_peak::T
+    A_trough::T
+    Δ::NTuple{4, T}
+    κ::T
+    function WaveParams{T}(A_peak, A_trough, Δ, κ) where {T <: Real}
+        A_peak > 0 || throw(DomainError(A_peak, "A_peak must be positive."))
+        A_trough > 0 || throw(DomainError(A_trough, "A_trough must be positive."))
+        all(>(0), Δ) || throw(DomainError(Δ, "phase durations must be positive."))
+        first(KAPPA_RANGE) ≤ κ ≤ last(KAPPA_RANGE) ||
+            throw(DomainError(κ, "κ must lie in $KAPPA_RANGE, where the profile is monotone."))
+        return new{T}(A_peak, A_trough, Δ, κ)
+    end
 end
 
-@with_kw struct DeltaParam
-    A_peak::Real; @assert A_peak > 0
-    A_trough::Real; @assert A_trough > 0
-    ΔT1::Real; @assert ΔT1 > 0
-    ΔT2::Real; @assert ΔT2 > 0
-    ΔT3::Real; @assert ΔT3 > 0
-    ΔT4::Real; @assert ΔT4 > 0
-    c1::Int=1; @assert c1 ∈ [-1, 0, 1]
-    c2::Int=1; @assert c2 ∈ [-1, 0, 1]
-    c3::Int=1; @assert c3 ∈ [-1, 0, 1]
-    c4::Int=1; @assert c4 ∈ [-1, 0, 1]
-    ϵ1::Real=0; @assert ϵ1 ≥ 0
-    ϵ2::Real=0; @assert ϵ2 ≥ 0
-    ϵ3::Real=0; @assert ϵ3 ≥ 0
-    ϵ4::Real=0; @assert ϵ4 ≥ 0
-    l::Real=0; @assert l ≥ 0
+function WaveParams(A_peak::Real, A_trough::Real, Δ::NTuple{4, Real}, κ::Real)
+    T = float(promote_type(typeof(A_peak), typeof(A_trough), map(typeof, Δ)..., typeof(κ)))
+    return WaveParams{T}(A_peak, A_trough, map(T, Δ), κ)
 end
 
-
-#===============#
-#= Conversions =#
-#===============#
-
-TimeParam(A_peak, A_trough, T_peak, T_zero, T_trough, T; c::Union{Int, Nothing}=nothing, ϵ::Union{Real, Nothing}=nothing, kwargs...) = begin
-    if !isnothing(c) kwargs = (kwargs..., c1=c, c2=c, c3=c, c4=c) end
-    if !isnothing(ϵ) kwargs = (kwargs..., ϵ1=ϵ, ϵ2=ϵ, ϵ3=ϵ, ϵ4=ϵ) end
-    TimeParam(A_peak=A_peak, A_trough=A_trough, T_peak=T_peak, T_zero=T_zero, T_trough=T_trough, T=T; kwargs...)
+function WaveParams(; A_peak, A_trough, κ = 1.0, Δ = nothing, T_peak = nothing,
+        T_zero = nothing, T_trough = nothing, T = nothing)
+    knots = (T_peak, T_zero, T_trough, T)
+    if isnothing(Δ)
+        any(isnothing, knots) &&
+            throw(ArgumentError("give either Δ or all of T_peak, T_zero, T_trough, T."))
+        Δ = (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)
+    elseif any(!isnothing, knots)
+        throw(ArgumentError("give either Δ or the knot times, not both."))
+    end
+    return WaveParams(A_peak, A_trough, Tuple(Δ), κ)
 end
-TimeParam(θ::DeltaParam) = begin
-    @unpack_DeltaParam θ
 
-    # Conversions
-    T_peak = ΔT1
-    T_zero = T_peak + ΔT2
-    T_trough = T_zero + ΔT3
-    T = T_trough + ΔT4
+Base.broadcastable(θ::WaveParams) = Ref(θ)
 
-    TimeParam(
-        A_peak, A_trough, T_peak, T_zero, T_trough, T,
-        c1=c1, c2=c2, c3=c3, c4=c4, ϵ1=ϵ1, ϵ2=ϵ2, ϵ3=ϵ3, ϵ4=ϵ4, l=l
-    )
+"""
+    knots(θ::WaveParams)
+
+Return the knot times `(T_peak, T_zero, T_trough, T)` on the wave clock: the rate peak, the zero crossing
+(the incidence peak), the rate trough and the end of the wave.
+"""
+function knots(θ::WaveParams)
+    Δ1, Δ2, Δ3, Δ4 = θ.Δ
+    return (T_peak = Δ1, T_zero = Δ1 + Δ2, T_trough = Δ1 + Δ2 + Δ3, T = Δ1 + Δ2 + Δ3 + Δ4)
 end
-TimeParam(θ::NamedTuple) = TimeParam(θ...)
-TimeParam(θ::Vector) = TimeParam((; (fieldnames(TimeParam) .=> θ)...))
 
-DeltaParam(A_peak, A_trough, ΔT1, ΔT2, ΔT3, ΔT4; c::Union{Int, Nothing}=nothing, ϵ::Union{Real, Nothing}=nothing, kwargs...) = begin
-    if !isnothing(c) kwargs = (kwargs..., c1=c, c2=c, c3=c, c4=c) end
-    if !isnothing(ϵ) kwargs = (kwargs..., ϵ1=ϵ, ϵ2=ϵ, ϵ3=ϵ, ϵ4=ϵ) end
-    DeltaParam(A_peak=A_peak, A_trough=A_trough, ΔT1=ΔT1, ΔT2=ΔT2, ΔT3=ΔT3, ΔT4=ΔT4; kwargs...)
+"""
+    duration(θ::WaveParams)
+
+Return the duration `T` of the wave.
+"""
+duration(θ::WaveParams) = sum(θ.Δ)
+
+"""
+    ratepeak(θ::WaveParams)
+
+Return the `(time, value)` of the maximum of the growth rate.
+"""
+ratepeak(θ::WaveParams) = (time = θ.Δ[1], value = θ.A_peak)
+
+"""
+    ratetrough(θ::WaveParams)
+
+Return the `(time, value)` of the minimum of the growth rate.
+"""
+ratetrough(θ::WaveParams) = (time = knots(θ).T_trough, value = -θ.A_trough)
+
+function Base.show(io::IO, θ::WaveParams)
+    k = knots(θ)
+    r(x) = round(x; sigdigits = 4)
+    print(io, "WaveParams(A_peak = ", r(θ.A_peak), ", A_trough = ", r(θ.A_trough), ", T_peak = ",
+        r(k.T_peak), ", T_zero = ", r(k.T_zero), ", T_trough = ", r(k.T_trough), ", T = ", r(k.T),
+        ", κ = ", r(θ.κ), ")")
 end
-DeltaParam(θ::TimeParam) = begin
-    @unpack_TimeParam θ
-
-    # Conversions
-    ΔT1 = T_peak
-    ΔT2 = T_zero - T_peak
-    ΔT3 = T_trough - T_zero
-    ΔT4 = T - T_trough
-
-    DeltaParam(
-        A_peak, A_trough, ΔT1, ΔT2, ΔT3, ΔT4,
-        c1=c1, c2=c2, c3=c3, c4=c4, ϵ1=ϵ1, ϵ2=ϵ2, ϵ3=ϵ3, ϵ4=ϵ4, l=l
-    )
-end
-DeltaParam(θ::NamedTuple) = DeltaParam(θ...)
-DeltaParam(θ::Vector) = DeltaParam((; (fieldnames(DeltaParam) .=> θ)...))
-
-
-#=========================#
-#= Convenience functions =#
-#=========================#
-
-Base.keys(x::Union{TimeParam, DeltaParam}) = fieldnames(typeof(x))
-Base.values(x::Union{TimeParam, DeltaParam}) = getfield.(Ref(x), fieldnames(typeof(x)))
-Base.Vector(x::Union{TimeParam, DeltaParam}) = collect(values(x))
-Base.NamedTuple(x::Union{TimeParam, DeltaParam}) = (; (keys(x) .=> values(x))...)
-Base.getindex(x::Union{TimeParam, DeltaParam}, i::Int) = Vector(x)[i]
-Base.getindex(x::Union{TimeParam, DeltaParam}, i::Symbol) = NamedTuple(x)[i]
-Base.length(x::Union{TimeParam, DeltaParam}) = length(keys(x))
-Base.iterate(x::Union{TimeParam, DeltaParam}) = (keys(x)[1] => x[1], 2)
-Base.iterate(x::Union{TimeParam, DeltaParam}, i::Int) = i > length(x) ? nothing : (keys(x)[i] => x[i], i+1)

@@ -1,4 +1,4 @@
-# EpiRates.jl: refactoring design (rev. 2, 2026-11-23)
+# EpiRates.jl: refactoring design (rev. 3, 2026-11-23)
 
 This package implements Shin, Paireau & Cauchemez (2026), *Epidemics* 55, 100908: a four-phase growth-rate wave
 model, priors learned from past waves, and real-time forecasting. This note is a plan for rewriting it to the
@@ -97,48 +97,48 @@ Names are ASCII, and the paper's symbols go in docstrings:
 `legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `FourPhase(κ = 1)` with knot-time
 parametrisation and `IndependentPrior(LogNormal)`.
 
-## 3. Types (kept minimal: an abstract type appears only when there is a second subtype)
+## 3. Types (implemented in phase 1; see §12)
 
 ```julia
-FourPhase(; κ = 1.0)        # κ::Real fixed, or κ = Free(); profile g_κ(u) = κ·sin(πu/2) + (1−κ)·u, κ ∈ [0,1]
-WaveParams{T<:Real}         # A_peak, A_trough, Δ₁..Δ₄, κ (the only home of κ's value); no field iteration
-CompleteWave, OngoingWave   # (t, r, σ) on the wave clock; T known vs censored at t_last
-WaveHistory                 # one vintage τ: Vector{CompleteWave}, OngoingWave, absolute dates, wave starts
-EmpiricalRevision           # bias μ(s) and sd σ(s) of r^(τ)_{τ−s} − r^(τ+H)_{τ−s}, s = 0..h, from vintages ≤ τ
-AbstractWavePrior           # contract: logpdf(prior, y) on the canonical space y (§4.1)
-├── DefaultPrior            # weakly informative; for retrospective fits
-└── IndependentPrior        # product of marginals on y, fitted to pooled past-wave posterior draws
-WaveModel                   # shape + prior + sampler settings (instance, like TSD's GaussianProcess(optimizer=…))
-WavePosterior               # draws (draw × dim) in y, data, diagnostics; `fitinfo` SciML-style retcode
-WaveForecast                # draws (draw × time) of the incidence, rate and anchor; peak statistics
+WaveParams{T<:Real}         # A_peak, A_trough, Δ::NTuple{4}, κ; keyword constructor from knot times or Δ
+FourPhase(; κ, times, amplitudes)
+  κ          :: FixedShape(κ) | ShapeGrid(κs) | ContinuousShape(lo, hi)   (a number means FixedShape)
+  times      :: Durations() | KnotTimes() | Fractions()                     (AbstractTimeParametrisation)
+  amplitudes :: Amplitudes() | Areas()                                      (AbstractAmplitudeParametrisation)
+CompleteWave, OngoingWave   # (t, r, σ, bias) on the wave clock; T known vs censored at tlast
+DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, shape, wave) → NamedTuple
+WaveModel(shape; prior, sampler, ndraws, nchains)
+WavePosterior               # draws::Vector{WaveParams}, ϵ, shapeweights, chain, info (fitinfo)
 ```
 
-**Shape profile.**
-- Phases I and III use g(u). Phases II and IV use the **reflection g(1−u)**, not 1−g(u); a regression test pins this.
-- κ = 1 is the paper's quarter-sine, which is exact to about 1e-17 (checked). κ = 0 is linear. The value is
-  monotone and smooth in κ.
-- Restricting κ to [0, 1] removes rev. 1's kink at κ = 0. It covers "flu is less rounded than COVID" and leaves
-  out the concave `c = −1` (see the decision in §10).
-- When κ is free, it is sampled through a logit link. COVID uses κ = 1 fixed, so a free κ never has to estimate a
-  value sitting on the boundary.
+**Shape profile.** g_κ(u) = u + κ(sin(πu/2) − u) on `KAPPA_RANGE` = [−1/(π/2 − 1), 1], where it is monotone.
+- κ = 1 is the paper's quarter sine (pinned to Eq. 2 by a test), κ = 0 is linear, κ < 0 the opposite curvature.
+- Phases I and III use g(u); phases II and IV use the reflection g(1 − u) (pinned by a test).
 
 ## 4. Parametrisation and priors
 
-### 4.1 One canonical prior space
+### 4.1 Prior coordinates per parametrisation
 
-y = (log A_peak, log A_trough, log Δ₁, log Δ₂, log Δ₃, log Δ₄, [logit κ], log ϵ).
+The prior lives in the coordinates of the chosen parametrisation (E1 compares them):
+- **`Durations`:** Δ₁..Δ₄.
+- **`KnotTimes`:** T_peak, T_zero, T_trough, T.
+- **`Fractions`:** Dirichlet fractions and T.
+- **`Amplitudes`:** A_peak, A_trough.
+- **`Areas`:** rise, fall.
+- **Always:** ϵ, and κ unless it is fixed.
 
-Every prior implements only `logpdf(prior, y)`. Each data type supplies its own bijection from an unconstrained z
-to y, with a log-Jacobian, and the sampler works in z:
-- **`CompleteWave` (T observed).** z holds 3 additive-log-ratio coordinates. The map (z, log T) ↔ log Δ₁..₄ is a
-  bijection. Fixing log T gives the conditional prior given the observed T, up to a constant.
-- **`OngoingWave`.** z₁..z₅ map to y₁..y₅ by the identity. Δ₄ = L + exp(z₆), where L = (t_last − T_trough)⁺,
-  with log-Jacobian z₆ − log Δ₄. This gives exactly the censored posterior prior(y)·1{T > t_last}·lik for any
-  prior, including correlated ones (validated by simulation-based calibration, §9).
+Complete and ongoing waves use the same coordinates, so a prior fitted to past waves transfers unchanged.
 
-Both fits share one prior space, so a prior learned from complete waves applies unchanged to the ongoing wave.
-The ordering T_peak < T_zero < T_trough < T holds by construction: durations are positive and the knots are their
-cumulative sums. Location comes from the prior and the initialisation; the mass matrix only rescales.
+Every parametrisation enforces its order and the data in the same way, in `inference/models.jl`:
+- **Truncation.** Each coordinate is drawn from its marginal, truncated to the region allowed by the order of
+  the knots and the observed T.
+- **Restoring the mass.** The truncated mass is added back, so the joint is the product prior restricted to
+  that region.
+- **The ongoing wave's last coordinate.** This is Δ₄, or T. It is censored at T > tlast with a **non-centred**
+  draw: u ~ U(0, 1) is mapped through the quantile function onto (L, ∞), and log S(L) is added.
+  - This coordinate is prior-dominated, because the tail of the wave is unobserved.
+  - A centred truncated draw pinned near a moving L diverged in 1 draw out of 2000, about 0.05%. The
+    non-centred form gave 0 divergences in 32 000 draws.
 
 ### 4.2 Censoring
 
@@ -493,3 +493,36 @@ method), so it no longer needs a copy of the model.
 - **"Laplace()", `InferenceAlgorithm`, `sample(…, MAP())`.** None of these exist in Turing 0.49.
 - **The "2000×" headline.** It included compilation and compared different priors.
 - **A future-vintage leak in the API example.**
+
+## 12. Implementation status
+
+**Phase 1 (2026-11-23).** Shape, parameters, the three time parametrisations, the two amplitude
+parametrisations, the shape grid / fixed / continuous κ, complete and ongoing waves, `DefaultPrior`,
+`IndependentPrior` (fitted to pooled past-wave draws), the Turing models, `fit`, and `WavePosterior`
+(`fitinfo`, `shapeweights`, `median`, indexing).
+
+**Tests.** 446 tests pass on Julia 1.13 and 1.10. They cover:
+- Eq. 2 at κ = 1;
+- the closed-form integral against QuadGK;
+- the reflection rule and monotonicity;
+- ForwardDiff against finite differences;
+- censoring against rejection sampling, and conditioning on an observed T against importance sampling, for every
+  parametrisation;
+- recovery of a synthetic wave;
+- the prior hand-off to an ongoing wave;
+- Aqua and ExplicitImports.
+
+**Bugs the tests found and fixed:**
+- **NaN gradients from `logccdf(d, 0)`** at a zero censoring bound.
+- **Truncation intervals inverted by rounding.**
+- **Divergences of the centred censored draw.**
+- **ForwardDiff through `invlogccdf`.** StatsFuns implements it for Float64 only, so the code uses `quantile`.
+
+**Next:**
+- forecasting (`predict`, `WaveForecast`, `incidencepeak`), and WIS;
+- `Vintages`, `EmpiricalRevision` and `segment`;
+- `backtest`;
+- the TimeSeriesDecompositions extension;
+- plotting recipes;
+- MAP;
+- PrecompileTools.
