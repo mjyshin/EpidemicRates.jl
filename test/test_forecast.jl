@@ -22,7 +22,7 @@ end
     h = 0:1:90
 
     @test length(EpiRates._with_wave(prior, curr).waves.draws) == 4
-    fc = predict(curr, h; logx_mean = logx, rng = Xoshiro(64))
+    fc = predict(curr, h; log_incidence_mean = logx, rng = Xoshiro(64))
     @test size(fc[:rate]) == (600, 91) && fc.t == 30 .+ h && keys(fc) == (:rate, :log_incidence, :incidence)
     @test fc[:incidence] ≈ exp.(fc[:log_incidence])
     @test all(w -> !isempty(w) && first(first(w)) > 30, fc.nextwaves)
@@ -33,7 +33,7 @@ end
     lo, hi = quantile(fc, :log_incidence, 0.025), quantile(fc, :log_incidence, 0.975)
     @test all(lo[fc.t .≤ 65] .≤ truth .≤ hi[fc.t .≤ 65])
 
-    exact = predict(curr, h; logx_mean = logx, logx_std = 0, nextwave = nothing)
+    exact = predict(curr, h; log_incidence_mean = logx, log_incidence_std = 0, nextwave = nothing)
     @test all(≈(logx[end]), exact[:log_incidence][:, 1])
     for (d, θ) in enumerate(vec(curr.draws))
         after = fc.t .> duration(θ)
@@ -42,7 +42,7 @@ end
     end
 
     ν = WaveParams(θtrue; A_peak = 0.03)
-    fixed = predict(curr, h; logx_mean = logx[end], nextwave = ν)
+    fixed = predict(curr, h; log_incidence_mean = logx[end], nextwave = ν)
     d = 1
     θ = vec(curr.draws)[d]
     j = findfirst(>(duration(θ)), fixed.t)
@@ -54,9 +54,30 @@ end
     @test length(pk.time) == 600 && covers(pk.time, 39)
     @test all(isnan, incidence_peak(fixed).time[vec(curr[:T_zero]) .≤ 30])
 
-    @test_throws DimensionMismatch predict(curr, h; logx_mean = logx[1:5])
-    @test_throws DomainError predict(curr, -1:1; logx_mean = 0)
-    @test_throws MethodError predict(fit(model, past3[1]; rng = Xoshiro(65)), h; logx_mean = 0)
+    @test_throws DimensionMismatch predict(curr, -10:5; log_incidence_mean = logx[(end - 4):end])
+    @test_throws DomainError predict(curr, -31:1; log_incidence_mean = 0)
+    @test_throws MethodError predict(fit(model, past3[1]; rng = Xoshiro(65)), h; log_incidence_mean = 0)
+end
+
+@testset "a forecast starts at its earliest horizon" begin
+    model = WaveModel(; ndraws = 200, nchains = 2, prior = DefaultPrior(; duration = 65))
+    t, r = synthetic(θtrue, 30; rng = Xoshiro(73))
+    curr = fit(model, CurrentWave(r, t); rng = Xoshiro(74))
+    logx = log(100) .+ log_incidence.(θtrue, t)
+    fc = predict(curr, -7:20; log_incidence_mean = logx, nextwave = nothing)
+    @test fc.anchor == 23 && fc.t == 23:50 && all(≈(logx[end - 7]), fc[:log_incidence][:, 1])
+    @test fc[:log_incidence][:, 8] ≈ logx[end - 7] .+ log_incidence.(vec(curr.draws), 30) .-
+                                     log_incidence.(vec(curr.draws), 23)
+    @test predict(curr, -7:20; log_incidence_mean = logx[(end - 7):end], nextwave = nothing).log_incidence ≈
+          fc.log_incidence
+    later = predict(curr, 3:20; log_incidence_mean = logx, nextwave = nothing)
+    @test later.anchor == 30 && all(≈(logx[end]), later[:log_incidence][:, 1] .-
+                                               (log_incidence.(vec(curr.draws), 33) .-
+                                                log_incidence.(vec(curr.draws), 30)))
+    shifted = predict(curr, -7.5:1; log_incidence_mean = logx, nextwave = nothing)
+    @test all(≈((logx[end - 8] + logx[end - 7]) / 2), shifted[:log_incidence][:, 1])
+    scalar = predict(curr, -7:1; log_incidence_mean = 5.0, nextwave = nothing)
+    @test all(≈(5.0), scalar[:log_incidence][:, 1])
 end
 
 @testset "the peak after the rate's zero crossing is the observed one" begin
@@ -64,7 +85,7 @@ end
     model = WaveModel(; ndraws = 200, nchains = 2, prior = DefaultPrior(; duration = 65))
     curr = fit(model, CurrentWave(r, t); rng = Xoshiro(67))
     logx = log_incidence.(θtrue, t)
-    pk = incidence_peak(predict(curr, 0:10; logx_mean = logx, nextwave = nothing))
+    pk = incidence_peak(predict(curr, 0:10; log_incidence_mean = logx, nextwave = nothing))
     k = argmax(logx)
     passed = vec(curr[:T_zero]) .≤ 50
     @test count(passed) > 300
@@ -111,7 +132,7 @@ RecipesBase.is_key_supported(::Symbol) = true
     upper, lone = band(ν), band(nothing)
     @test last(upper) > 0 && last(lone) == 0         # the next wave lifts the band off zero
 
-    fc = predict(curr, 0:20; logx_mean = 0, nextwave = nothing)
+    fc = predict(curr, 0:20; log_incidence_mean = 0, nextwave = nothing)
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:target => :rate), fc)
     @test labels(series) == ["", "", "Forecast"]
 end

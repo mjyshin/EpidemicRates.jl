@@ -254,15 +254,15 @@ shape_weights(post)                           # posterior probability of each κ
 turing_model(model, w)                        # the DynamicPPL model, for condition/fix/predict by hand
 
 ## 6. Forecast ##
-fc = predict(post, 0:28;                     # StatsAPI.predict at horizons after the last observation
-    logx_mean = logx[post.wave.i],           # anchor: Normal(last mean, last std) per draw; vector → observed peak
-    logx_std  = trend_std[post.wave.i],
+fc = predict(post, -7:28;                    # StatsAPI.predict; starts at the earliest horizon if negative
+    log_incidence_mean = trend_mean,         # end-aligned vector reaching back to the start, or a number there
+    log_incidence_std  = trend_std,          # start drawn from Normal(mean, std) per draw; vector → observed peak
     nextwave  = prior,                       # default: fit prior refitted with the current wave; WaveParams; nothing
     inverse   = exp)                         # expm1 if the incidence was log1p-transformed
 fc[:incidence]; fc[:rate]; fc[:log_incidence]   # draws × horizons
 quantile(fc, :incidence, (0.05, 0.5, 0.95))  # horizons × levels
 incidence_peak(fc)                            # (time, value) draws: T_zero ahead, else / if higher the observed peak
-fc.h; fc.t; fc.nextwaves                      # horizons, wave-clock times, the (start, θ) waves after the current
+fc.h; fc.t; fc.anchor; fc.nextwaves           # horizons, wave-clock times, start, the (start, θ) next waves
 
 ## 7. Evaluation and backtesting (drives E1–E5) ##
 wis(fc, truth); coverage(fc, truth, 0.9)     # interval_score/wis/DEFAULT_SIG as in DelayDynamics

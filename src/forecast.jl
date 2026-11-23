@@ -4,17 +4,19 @@
     WaveForecast
 
 The result of [`predict`](@ref): forecast draws of the current wave and the waves after it at horizons
-`h` after the last observation, which are the times `t` on the wave clock. Index it by name for a
-matrix of draws × horizons: `fc[:rate]`, `fc[:log_incidence]` or `fc[:incidence]`, and use
-`quantile(fc, name, p)` and [`incidence_peak`](@ref)`(fc)` to summarise it.
+`h` from the last observation, which are the times `t` on the wave clock, starting from the `anchor`.
+Index it by name for a matrix of draws × horizons: `fc[:rate]`, `fc[:log_incidence]` or
+`fc[:incidence]`, and use `quantile(fc, name, p)` and [`incidence_peak`](@ref)`(fc)` to summarise it.
 
-Public fields: `posterior`, the [`WavePosterior`](@ref) forecast from; `h` and `t`; `nextwaves`, the
-waves drawn after the current one for each draw, as `(start, θ)` on the wave clock.
+Public fields: `posterior`, the [`WavePosterior`](@ref) forecast from; `h` and `t`; `anchor`, the time
+on the wave clock where the forecast starts; `nextwaves`, the waves drawn after the current one for each
+draw, as `(start, θ)` on the wave clock.
 """
 struct WaveForecast{P <: WavePosterior, F}
     posterior::P
     h::Vector{Float64}
     t::Vector{Float64}
+    anchor::Float64
     nextwaves::Vector{Vector{Tuple{Float64, WaveParams{Float64}}}}
     rate::Matrix{Float64}
     log_incidence::Matrix{Float64}
@@ -47,15 +49,21 @@ function Statistics.quantile(fc::WaveForecast, name::Symbol, p)
 end
 
 """
-    predict(post::WavePosterior, h; logx_mean, logx_std = 0, nextwave, inverse = exp, rng)
+    predict(post::WavePosterior, h; log_incidence_mean, log_incidence_std = 0, nextwave,
+            inverse = exp, rng)
 
-Forecast the current wave of `post` at horizons `h ≥ 0` after its last observation, continuing with
-the waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory.
+Forecast the current wave of `post` at horizons `h` from its last observation, continuing with the
+waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory.
 
-- `logx_mean`, `logx_std`: the log incidence of the current wave, at its observations (a vector, as
-  `logx[post.wave.i]`) or at the last one (a number). Each draw anchors the log incidence at the last
-  observation at a draw from `Normal(logx_mean, logx_std)` and integrates its rate from there. A vector
-  `logx_mean` also gives the observed incidence peak to [`incidence_peak`](@ref).
+The forecast starts at the earliest horizon if it is negative, and at the last observation otherwise:
+`predict(curr, -7:49; …)` starts 7 steps before the last observation, which lessens the pull of the
+most recent oscillations of the trend. Each draw sets the log incidence there to a draw from
+`Normal(log_incidence_mean, log_incidence_std)` at that time and integrates its rate from it.
+
+- `log_incidence_mean`, `log_incidence_std`: the log incidence of the current wave, as a vector aligned
+  to its last observations (as `trend_mean[curr.wave.i]`, or any vector reaching back to the start of
+  the forecast), or as a number at the start. A vector `log_incidence_mean` also gives the observed
+  incidence peak to [`incidence_peak`](@ref).
 - `nextwave`: what follows the current wave, wave after wave, as far as the horizons reach: a prior
   ([`AbstractWavePrior`](@ref EpiRates.AbstractWavePrior)), drawn afresh for each draw; a
   [`WaveParams`](@ref), the same for every draw; or `nothing`, a rate of zero after the wave. The
@@ -64,23 +72,26 @@ the waves after it, and return a [`WaveForecast`](@ref). Each posterior draw giv
 - `inverse`: the inverse of the transform of the incidence, `exp` for a log transform; `expm1` for log1p.
 """
 function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::AbstractVector{<:Real};
-        logx_mean, logx_std = 0, nextwave = _with_wave(post.model.prior, post), inverse = exp,
-        rng::AbstractRNG = Random.default_rng())
+        log_incidence_mean, log_incidence_std = 0, nextwave = _with_wave(post.model.prior, post),
+        inverse = exp, rng::AbstractRNG = Random.default_rng())
     isempty(h) && throw(ArgumentError("give at least one horizon."))
-    all(≥(0), h) || throw(DomainError(h, "horizons must be non-negative."))
     w = post.wave
-    μ, σ = _anchor(logx_mean, logx_std, length(w.t))
-    next = _nextwave(nextwave, post)
     h = collect(Float64, h)
     t = w.tlast .+ h
+    all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
+    ta = w.tlast + min(minimum(h), 0.0)
+    μ = _at(log_incidence_mean, w, ta, :log_incidence_mean)
+    σ = _at(log_incidence_std, w, ta, :log_incidence_std)
+    σ ≥ 0 || throw(DomainError(σ, "log_incidence_std must be non-negative."))
+    next = _nextwave(nextwave, post)
     D = length(post)
     rate = Matrix{Float64}(undef, D, length(h))
     logx = similar(rate)
     offset = Vector{Float64}(undef, D)
     nextwaves = Vector{Vector{Tuple{Float64, WaveParams{Float64}}}}(undef, D)
     for (d, θ) in enumerate(vec(post.draws))
-        offset[d] = μ + σ * randn(rng) - log_incidence(θ, w.tlast)
-        nextwaves[d] = _following(rng, next, duration(θ), last(t))
+        offset[d] = μ + σ * randn(rng) - log_incidence(θ, ta)
+        nextwaves[d] = _following(rng, next, duration(θ), maximum(t))
         for (j, tj) in enumerate(t)
             rate[d, j] = growth_rate(θ, tj) + sum(((s, ν),) -> growth_rate(ν, tj - s), nextwaves[d];
                 init = 0.0)
@@ -88,21 +99,32 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
                          sum(((s, ν),) -> log_incidence(ν, tj - s), nextwaves[d]; init = 0.0)
         end
     end
-    return WaveForecast(post, h, t, nextwaves, rate, logx, offset, _observed(logx_mean, w), inverse)
+    observed = _observed(log_incidence_mean, w)
+    return WaveForecast(post, h, t, ta, nextwaves, rate, logx, offset, observed, inverse)
 end
 
-function _anchor(μ, σ, n)
-    μ isa AbstractVector && length(μ) != n &&
-        throw(DimensionMismatch("logx_mean has $(length(μ)) entries; the wave has $n observations."))
-    s = Float64(last(σ))
-    s ≥ 0 || throw(DomainError(s, "logx_std must be non-negative."))
-    return Float64(last(μ)), s
+# A vector is aligned to the wave's last observations; a number is the value at the start `ta`.
+_at(x::Real, _, _, _) = Float64(x)
+function _at(x::AbstractVector, w, ta, name)
+    ts, xs = _aligned(x, w)
+    first(ts) ≤ ta ≤ last(ts) || throw(DimensionMismatch("$name covers the wave clock from \
+        $(first(ts)) to $(last(ts)); the forecast starts at $ta."))
+    i = clamp(searchsortedlast(ts, ta), 1, max(1, length(ts) - 1))
+    i == length(ts) && return Float64(xs[i])
+    return xs[i] + (xs[i + 1] - xs[i]) * (ta - ts[i]) / (ts[i + 1] - ts[i])
+end
+
+function _aligned(x::AbstractVector, w)
+    isempty(x) && throw(ArgumentError("the log incidence vector is empty."))
+    n = min(length(x), length(w.t))
+    return w.t[(end - n + 1):end], collect(Float64, x[(end - n + 1):end])
 end
 
 _observed(::Real, _) = nothing
-function _observed(μ::AbstractVector, w)
-    k = argmax(μ)
-    return (time = w.t[k], log_incidence = Float64(μ[k]))
+function _observed(x::AbstractVector, w)
+    ts, xs = _aligned(x, w)
+    k = argmax(xs)
+    return (time = ts[k], log_incidence = xs[k])
 end
 
 # A sampler of the waves after the current one.
@@ -152,20 +174,20 @@ end
     incidence_peak(fc::WaveForecast)
 
 Return draws of the `time` (on the wave clock) and `value` of the incidence peak of the current wave.
-A draw whose rate crosses zero after the last observation peaks there; otherwise, or if the observed
-peak is higher, the peak is the observed one, given by a vector `logx_mean` to [`predict`](@ref) (and
-`NaN` without it).
+A draw whose rate crosses zero after the start of the forecast peaks there; otherwise, or if the
+observed peak is higher, the peak is the observed one, given by a vector `log_incidence_mean` to
+[`predict`](@ref) (and `NaN` without it).
 """
 function incidence_peak(fc::WaveForecast)
-    tlast, obs = fc.posterior.wave.tlast, fc.observed
+    ta, obs = fc.anchor, fc.observed
     n = length(fc.offset)
     time, value = fill(NaN, n), fill(NaN, n)
     for (d, θ) in enumerate(vec(fc.posterior.draws))
         tz = inflections(θ).T_zero
-        lz = tz > tlast ? fc.offset[d] + log_incidence(θ, tz) : -Inf
+        lz = tz > ta ? fc.offset[d] + log_incidence(θ, tz) : -Inf
         if !isnothing(obs) && obs.log_incidence ≥ lz
             time[d], value[d] = obs.time, fc.inverse(obs.log_incidence)
-        elseif tz > tlast
+        elseif tz > ta
             time[d], value[d] = tz, fc.inverse(lz)
         end
     end

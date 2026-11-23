@@ -47,7 +47,7 @@ _rates(post, t) = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
     segments = [(tg, _rates(post, tg), 1, "Estimate")]
     if w isa CurrentWave
         h = range(0, max(0, median(vec(post[:T])) - w.tlast); length = npoints)
-        fc = predict(post, h; logx_mean = 0, nextwave)
+        fc = predict(post, h; log_incidence_mean = 0, nextwave)
         push!(segments, (fc.t, fc.rate, 2, "Forecast"))
     end
     for (tg, rates, color, name) in segments
