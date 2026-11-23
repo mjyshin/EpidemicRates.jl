@@ -74,26 +74,35 @@ end
 
 const _GUIDES = (rate = "Growth rate", log_incidence = "Log incidence", incidence = "Incidence")
 
+# Split at the last observation: an Estimate where a forecast that starts earlier overlaps the data, and
+# the Forecast after it, sharing the point at the split.
 @recipe function f(fc::WaveForecast; target = :incidence, sig = [0.5, 0.9])
-    med, bands = _bands(fc[target], sig)
+    X = fc[target]
+    k = findlast(≤(fc.posterior.wave.tlast), fc.t)
+    segments = isnothing(k) || k == 1 ? [(1:length(fc.t), 2, "Forecast")] :
+               [(1:k, 1, "Estimate"), (k:length(fc.t), 2, "Forecast")]
     xguide --> "Time since wave start"
     yguide --> _GUIDES[target]
     legend --> :topright
-    for (lo, hi) in bands
-        @series begin
-            seriestype := :path
-            label := ""
-            linewidth := 0
-            fillrange := hi
-            fillalpha --> 0.25
-            seriescolor --> 2
-            fc.t, lo
+    for (idx, color, name) in segments
+        length(idx) < 2 && continue
+        med, bands = _bands(X[:, idx], sig)
+        for (lo, hi) in bands
+            @series begin
+                seriestype := :path
+                label := ""
+                linewidth := 0
+                fillrange := hi
+                fillalpha --> 0.25
+                seriescolor --> color
+                fc.t[idx], lo
+            end
         end
-    end
-    @series begin
-        label := "Forecast"
-        linewidth --> 2
-        seriescolor --> 2
-        fc.t, med
+        @series begin
+            label := name
+            linewidth --> 2
+            seriescolor --> color
+            fc.t[idx], med
+        end
     end
 end

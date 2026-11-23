@@ -135,4 +135,9 @@ RecipesBase.is_key_supported(::Symbol) = true
     fc = predict(curr, 0:20; log_incidence_mean = 0, nextwave = nothing)
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:target => :rate), fc)
     @test labels(series) == ["", "", "Forecast"]
+    early = predict(curr, -7:20; log_incidence_mean = 0, nextwave = nothing)
+    series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), early)
+    @test labels(series) == ["", "", "Estimate", "", "", "Forecast"]
+    @test series[3].args[1] == 23:30 && series[6].args[1] == 30:50
+    @test series[3].plotattributes[:seriescolor] == 1 && series[6].plotattributes[:seriescolor] == 2
 end
