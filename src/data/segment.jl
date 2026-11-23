@@ -10,8 +10,8 @@ The waves of one series, from [`segment`](@ref):
 - `starts`: the start time of every wave, in the units of the input times.
 
 The waves are on the wave clock, `t = 0` at the start. Each wave's `i` holds the positions of its
-observations in the input series, to slice other series aligned with it. The waves carry no revision
-error; add it with, e.g., `CurrentWave(waves.current; std = rate_std[waves.current.i])`.
+observations in the input series, to slice other series aligned with it. Each wave's `std` comes from
+`rate_std`; replace it afterwards with, e.g., `CurrentWave(waves.current; std)`.
 """
 struct Waves{P <: PastWave, C <: CurrentWave}
     past::Vector{P}
@@ -30,26 +30,30 @@ function Base.show(io::IO, ::MIME"text/plain", waves::Waves)
 end
 
 """
-    segment(r, t = 1:length(r); min_duration = 0, starts = nothing)
+    segment(rate_mean, t = 1:length(rate_mean); rate_std = 0, min_duration = 0, starts = nothing)
 
-Split a growth-rate series `r` observed at times `t` into waves at the minima of the log incidence: the
+Split a growth-rate series `rate_mean` observed at times `t` into waves at the minima of the log incidence: the
 times where `r` crosses zero upwards, interpolated linearly between observations. Return a
 [`Waves`](@ref) of the past waves between consecutive starts and the current wave after the
 last; observations before the first start are dropped.
 
 - `t`: increasing numeric times, by default the indices; give them when observations are missing.
+- `rate_std`: the revision standard deviation of the rates, the `std` of each wave. A number applies to
+  every rate. A vector shorter than the series covers its last observations, and the rates before them
+  take its first value: give the real-time error by lag, ending at the analysis date.
 - `min_duration`: starts closer than this are merged by keeping the deepest minimum of the log incidence,
-  the integral of `r`.
+  the integral of the rates.
 - `starts`: the wave starts themselves, in the units of `t`, in place of the zero crossings.
 """
-function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length(r); min_duration::Real = 0,
-        starts = nothing)
+function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length(r); rate_std = 0,
+        min_duration::Real = 0, starts = nothing)
     n = length(r)
     n ≥ 2 || throw(ArgumentError("a series needs at least two observations."))
     length(t) == n || throw(DimensionMismatch("t has $(length(t)) entries and r has $n."))
     issorted(t; lt = ≤) || throw(ArgumentError("times must be strictly increasing."))
     min_duration ≥ 0 || throw(DomainError(min_duration, "min_duration must be non-negative."))
     t, r = collect(Float64, t), collect(Float64, r)
+    std = _align_end(rate_std, n)
     if isnothing(starts)
         s = _upcrossings(t, r)
         s = _separate(s, _interpolate(t, _cumtrapz(t, r), s), min_duration)
@@ -62,11 +66,19 @@ function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n) for k in eachindex(s)]
     past = map(1:(length(s) - 1)) do k
         i = indices[k]
-        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], start = s[k], i)
+        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], std = std[i], start = s[k], i)
     end
     i = last(indices)
-    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), start = last(s), i)
+    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), std = std[i],
+        start = last(s), i)
     return Waves(past, current, s)
+end
+
+_align_end(x::Real, n) = fill(Float64(x), n)
+function _align_end(x::AbstractVector, n)
+    m = length(x)
+    1 ≤ m ≤ n || throw(DimensionMismatch("rate_std has $m entries; expected 1 to $n."))
+    return [fill(Float64(first(x)), n - m); x]
 end
 
 function _upcrossings(t, r)

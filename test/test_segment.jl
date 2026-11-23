@@ -59,7 +59,19 @@ end
     @test_throws DomainError segment(r; min_duration = -1)
 end
 
-@testset "revision error is added to a wave afterwards" begin
+@testset "rate_std is aligned to the end of the series" begin
+    r = series(181)
+    waves = segment(r; rate_std = [0.001, 0.002, 0.003])
+    @test all(==(0.001), waves.past[1].std) && waves.current.std[(end - 2):end] == [0.001, 0.002, 0.003]
+    @test all(==(0.001), waves.current.std[1:(end - 3)])
+    @test all(==(0.004), segment(r; rate_std = 0.004).current.std)
+    s = collect(range(0.001, 0.01; length = 181))
+    @test segment(r; rate_std = s).past[2].std == s[75:144]
+    @test_throws DimensionMismatch segment(r; rate_std = zeros(182))
+    @test_throws DimensionMismatch segment(r; rate_std = Float64[])
+end
+
+@testset "revision error is replaced afterwards" begin
     waves = segment(series(181))
     s = collect(range(0.001, 0.01; length = 181))
     w = CurrentWave(waves.current; std = s[waves.current.i])

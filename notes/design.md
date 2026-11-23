@@ -216,9 +216,9 @@ bias(rev, :r, 0:30); std(rev, :logx, 0:30)
 rev = fit(EmpiricalRevision(; combine = :smoother), v; upto = τ)   # add the smoother's own σ² when it has one (E3)
 
 ## 3. Waves at vintage τ ##
-waves = segment(r; min_duration = 40)                # or segment(r, t) for gaps; or starts = [...]
-waves.past; waves.current; waves.starts         # each wave has .i, its positions in r; std = 0
-w = CurrentWave(waves.current; std = rate_std[waves.current.i])   # add the revision error afterwards
+waves = segment(rate_mean, t; rate_std, min_duration = 40)  # t optional; rate_std aligned to the end; or starts
+waves.past; waves.current; waves.starts         # each wave has .i, its positions in rate_mean
+w = CurrentWave(waves.current; std)            # replace the revision error afterwards
 
 ## 4. Shape and parameters ##
 shape = FourPhase(;
