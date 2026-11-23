@@ -15,7 +15,10 @@ end
 
 _rates(post, t) = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
 
-@recipe function f(post::WavePosterior; sig = [0.5, 0.9], npoints = 200, inflections = true)
+# A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
+# end a draw would otherwise contribute a rate of zero.
+@recipe function f(post::WavePosterior; sig = [0.5, 0.9], npoints = 200,
+        nextwave = _with_wave(post.model.prior, post))
     w = post.wave
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
@@ -40,13 +43,15 @@ _rates(post, t) = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
         w.t, w.rate_mean
     end
     tend = w isa PastWave ? w.T : w.tlast
-    segments = [(range(0, tend; length = npoints), 1, "Estimate")]
+    tg = collect(range(0, tend; length = npoints))
+    segments = [(tg, _rates(post, tg), 1, "Estimate")]
     if w isa CurrentWave
-        push!(segments, (range(w.tlast, max(w.tlast, median(vec(post[:T]))); length = npoints), 2,
-            "Forecast"))
+        h = range(0, max(0, median(vec(post[:T])) - w.tlast); length = npoints)
+        fc = predict(post, h; logx_mean = 0, nextwave)
+        push!(segments, (fc.t, fc.rate, 2, "Forecast"))
     end
-    for (tg, color, name) in segments
-        med, bands = _bands(_rates(post, tg), sig)
+    for (tg, rates, color, name) in segments
+        med, bands = _bands(rates, sig)
         for (lo, hi) in bands
             @series begin
                 seriestype := :path
@@ -63,15 +68,6 @@ _rates(post, t) = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
             linewidth --> 2
             seriescolor --> color
             tg, med
-        end
-    end
-    if inflections
-        @series begin
-            seriestype := :vline
-            label := "Inflections"
-            linestyle --> :dash
-            seriescolor --> :gray
-            [median(vec(post[k])) for k in _INFLECTIONS if k !== :T || w isa CurrentWave]
         end
     end
 end

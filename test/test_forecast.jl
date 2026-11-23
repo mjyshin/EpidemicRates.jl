@@ -90,19 +90,24 @@ RecipesBase.is_key_supported(::Symbol) = true
     post = fit(model, PastWave(past3[1].rate_mean, past3[1].t; T = past3[1].T, rate_std = 0.002);
         rng = Xoshiro(70))
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), post)
-    @test labels(series) == ["", "Data", "", "", "Estimate", "Inflections"]
+    @test labels(series) == ["", "Data", "", "", "Estimate"]
     @test series[1].plotattributes[:fillrange] == post.wave.rate_mean .+ 0.002
     @test series[5].plotattributes[:seriescolor] == 1
-    @test labels(RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.9], :inflections => false),
-        post)) == ["", "Data", "", "Estimate"]
+    @test labels(RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.9]), post)) ==
+          ["", "Data", "", "Estimate"]
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(71))
     curr = fit(WaveModel(model; prior = DefaultPrior(; duration = 65)), CurrentWave(r, t); rng = Xoshiro(72))
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)
-    @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast", "Inflections"]
+    @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast"]
     forecast = series[7].plotattributes
     @test forecast[:seriescolor] == 2 && first(series[7].args[1]) == 30
     @test last(series[7].args[1]) ≈ median(vec(curr[:T]))
+    ν = WaveParams(θtrue; A_peak = 0.03)
+    band(next) = RecipesBase.apply_recipe(Dict{Symbol, Any}(:nextwave => next), curr)[5]
+        .plotattributes[:fillrange]
+    upper, lone = band(ν), band(nothing)
+    @test last(upper) > 0 && last(lone) == 0         # the next wave lifts the band off zero
 
     fc = predict(curr, 0:20; logx_mean = 0, nextwave = nothing)
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:target => :rate), fc)
