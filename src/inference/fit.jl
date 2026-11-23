@@ -29,12 +29,12 @@ function WaveModel(m::WaveModel; shape = m.shape, prior = m.prior, sampler = m.s
 end
 
 """
-    turingmodel(model::WaveModel, wave::AbstractWave)
+    turing_model(model::WaveModel, wave::AbstractWave)
 
 Return the DynamicPPL model that `fit` samples, for use with `condition`, `fix`, `predict` or another
 sampler.
 """
-function turingmodel(m::WaveModel, w::AbstractWave)
+function turing_model(m::WaveModel, w::AbstractWave)
     return _wavemodel(w, m.shape, marginals(m.prior, m.shape, w))
 end
 
@@ -49,7 +49,7 @@ draw's `κ` is drawn from its conditional weights.
 """
 function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rng(),
         progress::Bool = false)
-    tm = turingmodel(m, w)
+    tm = turing_model(m, w)
     ensemble = Threads.nthreads() > 1 ? MCMCThreads() : MCMCSerial()
     chain = sample(rng, tm, m.sampler, ensemble, m.ndraws, m.nchains; progress, verbose = false)
     R = Array(returned(tm, chain))
@@ -67,7 +67,7 @@ function _draw(rng, shape, r)
 end
 
 function _diagnostics(m::WaveModel, R::AbstractMatrix, chain)
-    names = (coordnames(m.shape.amplitudes)..., _DURATIONS..., :ϵ)
+    names = (coord_names(m.shape.amplitudes)..., _DURATIONS..., :ϵ)
     Q = Array{Float64}(undef, size(R)..., length(names))
     for j in axes(R, 2), i in axes(R, 1)
         r = R[i, j]

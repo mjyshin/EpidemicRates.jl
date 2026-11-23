@@ -75,7 +75,7 @@ IndependentPrior(m::NamedTuple) = IndependentPrior(nothing, m)
 function marginals(p::IndependentPrior, shape::FourPhase, ::AbstractWave)
     isnothing(p.marginals) &&
         throw(ArgumentError("the prior is unfitted: use fit(IndependentPrior(…), posteriors)."))
-    need = (coordnames(shape.amplitudes)..., coordnames(shape.times)..., :ϵ,
+    need = (coord_names(shape.amplitudes)..., coord_names(shape.times)..., :ϵ,
         (shape.κ isa FixedShape ? () : (:κ,))...)
     missing_keys = filter(k -> !haskey(p.marginals, k), need)
     isempty(missing_keys) || throw(ArgumentError("the prior lacks the coordinates \
@@ -116,7 +116,7 @@ end
 
 function _fit_coords(family, param, θs)
     cs = map(θ -> coords(param, θ), θs)
-    names = coordnames(param)
+    names = coord_names(param)
     return NamedTuple{names}(map(k -> _fit_coord(family, k, getindex.(cs, k)), names))
 end
 _fit_coord(family, _, x::Vector{<:Real}) = fit(family, x)
@@ -125,8 +125,8 @@ _fit_coord(_, _, x::Vector{<:AbstractVector}) = fit(Dirichlet, reduce(hcat, x))
 _fit_shape(::FixedShape, _, _) = (;)
 _fit_shape(s::ContinuousShape, _, _) = (κ = Uniform(s.lower, s.upper),) # TODO learn κ from past waves
 function _fit_shape(s::ShapeGrid, posts, floor)
-    all(post -> length(post.shapeweights) == length(s.κ), posts) ||
+    all(post -> length(post.shape_weights) == length(s.κ), posts) ||
         throw(ArgumentError("the posteriors were fitted on a different shape grid."))
-    w = max.(mean(post.shapeweights for post in posts), floor)
+    w = max.(mean(post.shape_weights for post in posts), floor)
     return (κ = Categorical(w ./ sum(w)),)
 end

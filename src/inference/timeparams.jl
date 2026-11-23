@@ -30,9 +30,9 @@ Place a Dirichlet prior on the phase fractions `Δ/T` and an independent prior o
 """
 struct Fractions <: AbstractTimeParametrisation end
 
-coordnames(::Durations) = (:Δ1, :Δ2, :Δ3, :Δ4)
-coordnames(::KnotTimes) = (:T_peak, :T_zero, :T_trough, :T)
-coordnames(::Fractions) = (:fractions, :T)
+coord_names(::Durations) = (:Δ1, :Δ2, :Δ3, :Δ4)
+coord_names(::KnotTimes) = (:T_peak, :T_zero, :T_trough, :T)
+coord_names(::Fractions) = (:fractions, :T)
 
 function coords(::Durations, θ::WaveParams)
     return NamedTuple{(:Δ1, :Δ2, :Δ3, :Δ4)}(θ.Δ)

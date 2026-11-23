@@ -115,18 +115,18 @@ Return the duration `T` of the wave.
 duration(θ::WaveParams) = sum(θ.Δ)
 
 """
-    ratepeak(θ::WaveParams)
+    rate_peak(θ::WaveParams)
 
 Return the `(time, value)` of the maximum of the growth rate.
 """
-ratepeak(θ::WaveParams) = (time = θ.Δ[1], value = θ.A_peak)
+rate_peak(θ::WaveParams) = (time = θ.Δ[1], value = θ.A_peak)
 
 """
-    ratetrough(θ::WaveParams)
+    rate_trough(θ::WaveParams)
 
 Return the `(time, value)` of the minimum of the growth rate.
 """
-ratetrough(θ::WaveParams) = (time = knots(θ).T_trough, value = -θ.A_trough)
+rate_trough(θ::WaveParams) = (time = knots(θ).T_trough, value = -θ.A_trough)
 
 function Base.show(io::IO, θ::WaveParams)
     k = knots(θ)

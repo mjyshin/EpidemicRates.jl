@@ -4,7 +4,7 @@
     WavePosterior
 
 The result of `fit(model::WaveModel, wave)`: posterior draws of [`WaveParams`](@ref) and of the model
-error `ϵ`, with the model, the wave, the Turing chain and convergence diagnostics ([`fitinfo`](@ref)).
+error `ϵ`, with the model, the wave, the Turing chain and convergence diagnostics ([`fit_info`](@ref)).
 Index it by a quantity name for its draws, e.g. `post[:T_zero]`.
 """
 struct WavePosterior{M, W <: AbstractWave, C}
@@ -12,7 +12,7 @@ struct WavePosterior{M, W <: AbstractWave, C}
     wave::W
     draws::Vector{WaveParams{Float64}}
     ϵ::Vector{Float64}
-    shapeweights::Union{Nothing, Vector{Float64}}
+    shape_weights::Union{Nothing, Vector{Float64}}
     chain::C
     info::NamedTuple
 end
@@ -31,20 +31,20 @@ function Base.getindex(post::WavePosterior, name::Symbol)
 end
 
 """
-    fitinfo(post::WavePosterior)
+    fit_info(post::WavePosterior)
 
 Return the convergence diagnostics: `retcode` (`:Success`, `:Divergent` or `:Unconverged`), `rhat` and
 bulk `ess` of the sampled coordinates (on the log scale), and the number of `divergences`.
 """
-fitinfo(post::WavePosterior) = post.info
+fit_info(post::WavePosterior) = post.info
 
 """
-    shapeweights(post::WavePosterior)
+    shape_weights(post::WavePosterior)
 
 Return the posterior probability of each curvature of a [`ShapeGrid`](@ref), or `nothing` for any other
 shape specification.
 """
-shapeweights(post::WavePosterior) = post.shapeweights
+shape_weights(post::WavePosterior) = post.shape_weights
 
 """
     median(post::WavePosterior)
@@ -65,6 +65,6 @@ function Base.show(io::IO, ::MIME"text/plain", post::WavePosterior)
         ", max R-hat ", round(maximum(info.rhat); digits = 3), ", min ESS ",
         round(Int, minimum(info.ess)), ", divergences ", info.divergences)
     print(io, "  median: ", median(post))
-    isnothing(post.shapeweights) ||
-        print(io, "\n  shape weights: ", round.(post.shapeweights; digits = 3))
+    isnothing(post.shape_weights) ||
+        print(io, "\n  shape weights: ", round.(post.shape_weights; digits = 3))
 end

@@ -28,17 +28,17 @@ include("inference/fit.jl")
 ## Exports ##
 
 export fit, median
-export WaveParams, KAPPA_RANGE, knots, duration, ratepeak, ratetrough, incidencepeak
-export growthrate, logincidence, incidence
+export WaveParams, KAPPA_RANGE, knots, duration, rate_peak, rate_trough, incidence_peak
+export growth_rate, log_incidence, incidence
 export FourPhase, FixedShape, ShapeGrid, ContinuousShape
 export Durations, KnotTimes, Fractions, Amplitudes, Areas
 export CompleteWave, OngoingWave
 export DefaultPrior, IndependentPrior
-export WaveModel, WavePosterior, turingmodel, fitinfo, shapeweights
+export WaveModel, WavePosterior, turing_model, fit_info, shape_weights
 export NUTS
 
 @public AbstractShapeSpec, AbstractAmplitudeParametrisation, AbstractTimeParametrisation,
 AbstractWave, AbstractWavePrior
-@public marginals, coords, coordnames
+@public marginals, coords, coord_names
 
 end # module EpiRates

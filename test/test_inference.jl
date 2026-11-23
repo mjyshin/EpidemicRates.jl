@@ -25,7 +25,7 @@ end
     Δ = [rand(rng, m[k], N) for k in keys(m)]
     keep = sum(Δ) .> tlast
     post = prior_only(Durations(), m, flat(OngoingWave; tlast))
-    @test fitinfo(post).retcode === :Success
+    @test fit_info(post).retcode === :Success
     @test mean(post[:T_zero]) ≈ mean((Δ[1] .+ Δ[2])[keep]) rtol = 0.02
     @test mean(post[:T]) ≈ mean(sum(Δ)[keep]) rtol = 0.02
 
@@ -33,7 +33,7 @@ end
     K = [rand(rng, m[k], N) for k in keys(m)]
     keep = (K[1] .< K[2] .< K[3]) .& (K[4] .> max.(K[3], tlast))
     post = prior_only(KnotTimes(), m, flat(OngoingWave; tlast))
-    @test fitinfo(post).retcode === :Success
+    @test fit_info(post).retcode === :Success
     @test mean(post[:T_zero]) ≈ mean(K[2][keep]) rtol = 0.02
     @test mean(post[:T]) ≈ mean(K[4][keep]) rtol = 0.02
 
@@ -71,7 +71,7 @@ const θtrue = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zer
 
 function synthetic(θ, tmax; σ = 0.002, rng = Xoshiro(4))
     t = 0.0:1.0:tmax
-    return t, growthrate.(θ, t) .+ σ .* randn(rng, length(t))
+    return t, growth_rate.(θ, t) .+ σ .* randn(rng, length(t))
 end
 
 @testset "recovery on a complete wave" begin
@@ -80,14 +80,14 @@ end
     for shape in (FourPhase(), FourPhase(; κ = 1, times = KnotTimes()),
         FourPhase(; κ = ContinuousShape(), times = Fractions(), amplitudes = Areas()))
         post = fit(WaveModel(shape; ndraws = 500), w; rng = Xoshiro(5))
-        @test fitinfo(post).retcode === :Success
+        @test fit_info(post).retcode === :Success
         @test covers(post[:T_zero], 39)
         shape.κ isa ContinuousShape || @test covers(post[:A_peak], 0.045)
         @test length(post) == 2000
     end
     post = fit(WaveModel(; ndraws = 300), w; rng = Xoshiro(6))
-    @test sum(shapeweights(post)) ≈ 1
-    @test argmax(shapeweights(post)) == 5
+    @test sum(shape_weights(post)) ≈ 1
+    @test argmax(shape_weights(post)) == 5
     @test median(post) isa WaveParams
     @test post[:Δ1] == post[:T_peak]
     @test_throws ArgumentError post[:nope]
@@ -107,7 +107,7 @@ end
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
     now = fit(WaveModel(; prior, ndraws = 500), OngoingWave(t, r); rng = Xoshiro(21))
-    @test fitinfo(now).retcode === :Success
+    @test fit_info(now).retcode === :Success
     @test all(>(30), now[:T])
     @test covers(now[:T_zero], 39)
 

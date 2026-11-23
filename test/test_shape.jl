@@ -18,8 +18,8 @@ const θ0 = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero =
     @test θ0.Δ == (21.0, 18.0, 15.0, 11.0)
     @test duration(θ0) == 65
     @test WaveParams(; A_peak = 0.045, A_trough = 0.043, Δ = (21, 18, 15, 11)).Δ == θ0.Δ
-    @test ratepeak(θ0) == (time = 21.0, value = 0.045)
-    @test ratetrough(θ0) == (time = 54.0, value = -0.043)
+    @test rate_peak(θ0) == (time = 21.0, value = 0.045)
+    @test rate_trough(θ0) == (time = 54.0, value = -0.043)
     @test_throws ArgumentError WaveParams(; A_peak = 1, A_trough = 1, T_peak = 1)
     @test_throws ArgumentError WaveParams(; A_peak = 1, A_trough = 1, Δ = (1, 1, 1, 1), T = 4)
     @test_throws DomainError WaveParams(; A_peak = -1, A_trough = 1, Δ = (1, 1, 1, 1))
@@ -44,18 +44,18 @@ end
 
 @testset "κ = 1 is the paper's model" begin
     for t in range(0, 65; length = 301)
-        @test growthrate(θ0, t) ≈ paper_rate(t, 0.045, 0.043, 21, 39, 54, 65) atol = 1e-15
+        @test growth_rate(θ0, t) ≈ paper_rate(t, 0.045, 0.043, 21, 39, 54, 65) atol = 1e-15
     end
-    @test growthrate(θ0, -1) == 0
-    @test growthrate(θ0, 70) == 0
+    @test growth_rate(θ0, -1) == 0
+    @test growth_rate(θ0, 70) == 0
 end
 
 @testset "phases II and IV use the reflection g(1 - u)" begin
     for κ in (-1.0, 0.3)
         θ = WaveParams(; A_peak = 1, A_trough = 1, Δ = (1, 1, 1, 1), κ)
-        @test growthrate(θ, 1.5) ≈ _profile(0.5, κ)
-        @test growthrate(θ, 3.25) ≈ -_profile(0.75, κ)
-        @test !(growthrate(θ, 1.5) ≈ 1 - _profile(0.5, κ))
+        @test growth_rate(θ, 1.5) ≈ _profile(0.5, κ)
+        @test growth_rate(θ, 3.25) ≈ -_profile(0.75, κ)
+        @test !(growth_rate(θ, 1.5) ≈ 1 - _profile(0.5, κ))
     end
 end
 
@@ -66,13 +66,13 @@ end
     end
 end
 
-@testset "logincidence is the closed-form integral" begin
+@testset "log_incidence is the closed-form integral" begin
     for κ in (-1.5, -1.0, 0.0, 0.4, 1.0)
         θ = WaveParams(; A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
             T = 80, κ)
         for t in (0.0, 5.0, 10.0, 22.0, 30.0, 40.0, 45.0, 60.0, 80.0, 95.0)
-            exact, _ = quadgk(s -> growthrate(θ, s), 0, t; rtol = 1e-12)
-            @test logincidence(θ, t) ≈ exact atol = 1e-10
+            exact, _ = quadgk(s -> growth_rate(θ, s), 0, t; rtol = 1e-12)
+            @test log_incidence(θ, t) ≈ exact atol = 1e-10
         end
     end
 end
@@ -80,13 +80,13 @@ end
 @testset "incidence and its peak" begin
     @test incidence(θ0, 10; anchor = (10, 250)) ≈ 250
     @test incidence(θ0, 0) == 1
-    peak = incidencepeak(θ0; anchor = (0, 100))
+    peak = incidence_peak(θ0; anchor = (0, 100))
     @test peak.time == 39
     @test all(incidence(θ0, t; anchor = (0, 100)) ≤ peak.value + 1e-12 for t in 0:0.5:65)
 end
 
 @testset "gradients" begin
-    f(x) = logincidence(WaveParams(x[1], x[2], (x[3], x[4], x[5], x[6]), x[7]), 33.0)
+    f(x) = log_incidence(WaveParams(x[1], x[2], (x[3], x[4], x[5], x[6]), x[7]), 33.0)
     x = [0.05, 0.03, 10.0, 20.0, 15.0, 35.0, 0.6]
     g = ForwardDiff.gradient(f, x)
     h = 1e-6
@@ -101,7 +101,7 @@ end
     @test sum(c.fractions) ≈ 1
     @test c.T == 65
     a = coords(Areas(), θ0)
-    @test a.rise ≈ logincidence(θ0, 39)
+    @test a.rise ≈ log_incidence(θ0, 39)
     @test all(EpiRates._amplitudes(Areas(), a, θ0.Δ, θ0.κ) .≈ (θ0.A_peak, θ0.A_trough))
 end
 

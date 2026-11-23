@@ -88,11 +88,11 @@ Names are ASCII, and the paper's symbols go in docstrings:
 
 | old name | new name |
 |---|---|
-| `r̂` | `growthrate` (`rate` would clash with the exported `Distributions.rate`) |
-| `R̂` | `logincidence` |
+| `r̂` | `growth_rate` (`rate` would clash with the exported `Distributions.rate`) |
+| `R̂` | `log_incidence` |
 | `x̂` | `incidence` |
-| (rate peak, Δ₁) | `ratepeak` |
-| (incidence peak, T_zero) | `incidencepeak` (one name for one meaning) |
+| (rate peak, Δ₁) | `rate_peak` |
+| (incidence peak, T_zero) | `incidence_peak` (one name for one meaning) |
 
 `legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `FourPhase(κ = 1)` with knot-time
 parametrisation and `IndependentPrior(LogNormal)`.
@@ -108,7 +108,7 @@ FourPhase(; κ, times, amplitudes)
 CompleteWave, OngoingWave   # (t, r, σ, bias) on the wave clock; T known vs censored at tlast
 DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, shape, wave) → NamedTuple
 WaveModel(shape; prior, sampler, ndraws, nchains)
-WavePosterior               # draws::Vector{WaveParams}, ϵ, shapeweights, chain, info (fitinfo)
+WavePosterior               # draws::Vector{WaveParams}, ϵ, shape_weights, chain, info (fit_info)
 ```
 
 **Shape profile.** g_κ(u) = u + κ(sin(πu/2) − u) on `KAPPA_RANGE` = [−1/(π/2 − 1), 1], where it is monotone.
@@ -176,7 +176,7 @@ replaces the "zoo" of the current code (TimeParam/DeltaParam × legacy/new × pa
 - Each model reads like the paper:
   - `log_A ~ …`
   - durations `~ …`
-  - `r ~ MvNormal(growthrate.(t, Ref(θ)), …)`
+  - `r ~ MvNormal(growth_rate.(t, Ref(θ)), …)`
 - Fixed parameters use DynamicPPL's `fix` (for example, `fix(model, (; κ = 1.0))`) instead of `NaN` sentinels.
 - The prior `logpdf` contract of §4.1 still holds, so priors stay interchangeable.
 
@@ -186,7 +186,7 @@ The model holds the sampler settings, as TSD's model holds its optimizer:
 
 **MAP.** `fit(model, data; method = MAP())`, through Turing's `maximum_a_posteriori`.
 
-**Diagnostics.** MCMCDiagnosticTools gives R-hat, bulk and tail ESS, and divergence counts, all stored in `fitinfo`.
+**Diagnostics.** MCMCDiagnosticTools gives R-hat, bulk and tail ESS, and divergence counts, all stored in `fit_info`.
 
 **No warm starts.** Turing's `initial_state` disables adaptation and reuses the previous log density, which would
 silently sample yesterday's posterior. Cold fits take about 0.2 s.
@@ -224,8 +224,8 @@ shape = FourPhase(;
     amplitudes = Amplitudes(),               # E1: Areas() = log(x_peak/x₀), log(x_trough/x_peak)
 )
 θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54, T = 65, κ = 1.0)
-growthrate(θ, t); logincidence(θ, t); incidence(θ, t; anchor = (t_a, x_a))
-ratepeak(θ); zerotime(θ); troughtime(θ); duration(θ)  # knot times; zerotime = incidence peak time
+growth_rate(θ, t); log_incidence(θ, t); incidence(θ, t; anchor = (t_a, x_a))
+rate_peak(θ); zerotime(θ); troughtime(θ); duration(θ)  # knot times; zerotime = incidence peak time
 
 ## 5. Fitting ##
 model = WaveModel(shape;
@@ -239,17 +239,17 @@ prior = fit(IndependentPrior(LogNormal), past)          # pooled draws → margi
 post  = fit(WaveModel(model; prior), hist.ongoing)      # censoring "not ended" handled by the data type
 post  = fit(model, w; method = MAP())                   # point estimate via maximum_a_posteriori
 
-fitinfo(post)                                # retcode, R-hat, ESS (bulk/tail), divergences
+fit_info(post)                                # retcode, R-hat, ESS (bulk/tail), divergences
 post[:T_zero]                                # draws of a named quantity; median(post) → WaveParams
-shapeweights(post)                           # posterior probability of each κ in the grid
-turingmodel(model, w)                        # the DynamicPPL model, for condition/fix/predict by hand
+shape_weights(post)                           # posterior probability of each κ in the grid
+turing_model(model, w)                        # the DynamicPPL model, for condition/fix/predict by hand
 
 ## 6. Forecast ##
 fc = predict(post, 0:28; anchor = Lag(7), nextwave = true)   # WaveForecast; anchor drawn per draw with σ_logx
 fc.t                                         # dates
 quantile(fc, [0.05, 0.25, 0.5, 0.75, 0.95])  # incidence (default target)
-quantile(fc, 0.5; target = :rate)            # or :logincidence
-incidencepeak(fc)                            # (time, value) draws; analytic, with the passed/observed-peak cases
+quantile(fc, 0.5; target = :rate)            # or :log_incidence
+incidence_peak(fc)                            # (time, value) draws; analytic, with the passed/observed-peak cases
 
 ## 7. Evaluation and backtesting (drives E1–E5) ##
 wis(fc, truth); coverage(fc, truth, 0.9)     # interval_score/wis/DEFAULT_SIG as in DelayDynamics
@@ -264,7 +264,7 @@ plot(hist); plot(post); plot(fc; truth)
 
 Exports are the functions and concrete types above. The abstract types `AbstractWavePrior`,
 `AbstractTimeParametrisation`, `AbstractShapeSpec` and `AbstractResidual` are `@public`, not exported.
-`growthrate` replaces `rate`, which `Distributions` exports.
+`growth_rate` replaces `rate`, which `Distributions` exports.
 
 The vintage is explicit everywhere: segmentation, revision error and the rates all use data up to τ only. Rev. 1's
 example used future vintages.
@@ -290,7 +290,7 @@ example used future vintages.
 ```text
 src/EpiRates.jl              # explicit `using X: a, b`; exports; @public
 src/common.jl                # validation, show helpers
-src/shape.jl                 # FourPhase, g_κ, growthrate, logincidence, incidence, knots
+src/shape.jl                 # FourPhase, g_κ, growth_rate, log_incidence, incidence, knots
 src/params.jl                # WaveParams, accessors, show
 src/transforms.jl            # z ↔ y bijections + log-Jacobians per data type
 src/data/waves.jl            # CompleteWave, OngoingWave, WaveHistory, segment
@@ -298,7 +298,7 @@ src/data/revision.jl         # EmpiricalRevision for log x and r (port of Endemi
 src/inference/priors.jl      # AbstractWavePrior, Default/Paper/IndependentPrior, fit(prior, posteriors)
 src/inference/models.jl      # the two Turing @models (CompleteWave, OngoingWave)
 src/inference/timeparams.jl  # AbstractTimeParametrisation: knots(p, y) (E1)
-src/inference/fit.jl         # WaveModel, fit, WavePosterior, fitinfo
+src/inference/fit.jl         # WaveModel, fit, WavePosterior, fit_info
 src/forecast.jl              # WaveForecast, predict, peak statistics
 src/wis.jl                   # copied from DelayDynamics/src/evaluation/wis.jl with attribution; same names
 src/backtest.jl              # real-time loop over vintages ≤ τ; scores (E1–E5)
@@ -499,7 +499,7 @@ method), so it no longer needs a copy of the model.
 **Phase 1 (2026-11-23).** Shape, parameters, the three time parametrisations, the two amplitude
 parametrisations, the shape grid / fixed / continuous κ, complete and ongoing waves, `DefaultPrior`,
 `IndependentPrior` (fitted to pooled past-wave draws), the Turing models, `fit`, and `WavePosterior`
-(`fitinfo`, `shapeweights`, `median`, indexing).
+(`fit_info`, `shape_weights`, `median`, indexing).
 
 **Tests.** 446 tests pass on Julia 1.13 and 1.10. They cover:
 - Eq. 2 at κ = 1;
@@ -519,7 +519,7 @@ parametrisations, the shape grid / fixed / continuous κ, complete and ongoing w
 - **ForwardDiff through `invlogccdf`.** StatsFuns implements it for Float64 only, so the code uses `quantile`.
 
 **Next:**
-- forecasting (`predict`, `WaveForecast`, `incidencepeak`), and WIS;
+- forecasting (`predict`, `WaveForecast`, `incidence_peak`), and WIS;
 - `Vintages`, `EmpiricalRevision` and `segment`;
 - `backtest`;
 - the TimeSeriesDecompositions extension;
