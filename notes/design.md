@@ -272,7 +272,7 @@ bt = backtest(model, v; τs, horizons = 1:14, revision = EmpiricalRevision(; hor
 summary(bt)                                  # mean WIS per horizon, coverage before/after peak, peak errors
 
 ## 8. Plotting (RecipesBase) ##
-plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data ± rate_std, Estimate; curr adds Forecast via predict's next waves
+plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data with rate_std bands at sig, Estimate; curr adds Forecast via predict's next waves
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
 plot(fc; target = :incidence)                 # forecast median and bands (RecipesBase)
 ```

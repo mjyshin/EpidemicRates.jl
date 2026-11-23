@@ -35,15 +35,18 @@ _estimate_times(r, w, tend, npoints, residual) =
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
     legend --> :topright
-    if any(>(0), w.rate_std)
-        @series begin
-            seriestype := :path
-            label := ""
-            linewidth := 0
-            fillrange := w.rate_mean .+ w.rate_std
-            fillalpha --> 0.15
-            seriescolor --> :gray
-            w.t, w.rate_mean .- w.rate_std
+    if any(>(0), w.rate_std)                 # the real-time error's central intervals at the levels `sig`
+        for p in sort(unique(sig); rev = true)
+            z = quantile(Normal(), (1 + p) / 2)
+            @series begin
+                seriestype := :path
+                label := ""
+                linewidth := 0
+                fillrange := w.rate_mean .+ z .* w.rate_std
+                fillalpha --> _alpha(sig)
+                seriescolor --> :gray
+                w.t, w.rate_mean .- z .* w.rate_std
+            end
         end
     end
     @series begin

@@ -113,10 +113,11 @@ RecipesBase.is_key_supported(::Symbol) = true
     post = fit(model, PastWave(past3[1].rate_mean, past3[1].t; T = past3[1].T, rate_std = 0.002);
         rng = Xoshiro(70))
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), post)
-    @test labels(series) == ["", "Data", "", "", "Estimate"]
-    @test series[1].plotattributes[:fillrange] == post.wave.rate_mean .+ 0.002
-    @test series[5].plotattributes[:seriescolor] == 1
-    @test series[3].plotattributes[:fillalpha] == 1 / 3
+    @test labels(series) == ["", "", "Data", "", "", "Estimate"]
+    @test series[1].plotattributes[:fillrange] ≈ post.wave.rate_mean .+ 1.6448536269514722 * 0.002
+    @test series[2].plotattributes[:fillrange] ≈ post.wave.rate_mean .+ 0.6744897501960817 * 0.002
+    @test series[6].plotattributes[:seriescolor] == 1
+    @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 3, (1, 2, 4, 5))
     three = RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.5, 0.8, 0.9, 0.9]), post)
     @test count(x -> haskey(x.plotattributes, :fillrange) && x.plotattributes[:seriescolor] == 1, three) == 3
     @test three[3].plotattributes[:fillalpha] == 1 / 4

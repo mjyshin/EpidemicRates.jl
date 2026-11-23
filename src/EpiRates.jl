@@ -2,7 +2,7 @@ module EpiRates
 
 ## Dependencies ##
 
-using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet, LogNormal, Uniform,
+using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet, LogNormal, Normal, Uniform,
                      logccdf, logcdf, logdiffcdf, logpdf, ncategories, probs, truncated
 using DynamicPPL: @addlogprob!, @model, InitFromParams, logjoint, returned, to_submodel
 using KernelFunctions: Kernel, Matern52Kernel, WhiteKernel, kernelmatrix, with_lengthscale
