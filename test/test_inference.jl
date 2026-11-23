@@ -115,10 +115,10 @@ end
     @test std(prior.marginals.κ) ≈ std(κs) rtol = 0.1
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
-    now = fit(WaveModel(; prior, ndraws = 500), CurrentWave(r, t); rng = Xoshiro(21))
-    @test now.retcode === :Success
-    @test all(>(30), now[:T])
-    @test covers(now[:T_zero], 39)
+    curr = fit(WaveModel(; prior, ndraws = 500), CurrentWave(r, t); rng = Xoshiro(21))
+    @test curr.retcode === :Success
+    @test all(>(30), curr[:T])
+    @test covers(curr[:T_zero], 39)
 
     @test_throws ArgumentError fit(WaveModel(), CurrentWave(r, t))
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), CurrentWave(r, t))

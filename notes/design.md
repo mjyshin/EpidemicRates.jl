@@ -272,7 +272,8 @@ bt = backtest(model, v; τs, horizons = 1:14, revision = EmpiricalRevision(; hor
 summary(bt)                                  # mean WIS per horizon, coverage before/after peak, peak errors
 
 ## 8. Plotting (RecipesBase) ##
-plot(waves); plot(post); plot(fc; truth)
+plot(past[1]); plot(curr; sig = [0.5, 0.9])   # rates ± rate_std, median rate, bands, inflection times
+plot(fc; target = :incidence)                 # forecast median and bands (RecipesBase)
 ```
 
 Exports are the functions and concrete types above. The abstract types `AbstractWavePrior`,

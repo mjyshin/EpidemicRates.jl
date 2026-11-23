@@ -8,6 +8,7 @@ using DynamicPPL: @addlogprob!, @model, returned, to_submodel
 using LogExpFunctions: logit, logsumexp, softmax
 using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
 using Random: Random, AbstractRNG
+using RecipesBase: @recipe, @series
 using SciMLPublic: @public
 using Statistics: Statistics, mean, median, quantile, std
 using StatsBase: StatsBase, summarystats
@@ -30,6 +31,7 @@ include("inference/models.jl")
 include("inference/fit.jl")
 
 include("forecast.jl")
+include("plotting.jl")
 
 ## Exports ##
 
