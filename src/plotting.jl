@@ -8,50 +8,67 @@ function _bands(X, sig)
     bands = map(sort(collect(sig); rev = true)) do p
         lo = [quantile(c, (1 - p) / 2) for c in eachcol(X)]
         hi = [quantile(c, (1 + p) / 2) for c in eachcol(X)]
-        (p, lo, hi)
+        (lo, hi)
     end
     return med, bands
 end
 
+_rates(post, t) = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
+
 @recipe function f(post::WavePosterior; sig = [0.5, 0.9], npoints = 200, inflections = true)
     w = post.wave
-    tmax = w isa PastWave ? w.T : w.tlast
-    tg = range(0, tmax; length = npoints)
-    med, bands = _bands([growth_rate(θ, t) for θ in vec(post.draws), t in tg], sig)
-    xguide --> "time since the wave start"
-    yguide --> "growth rate"
+    xguide --> "Time since wave start"
+    yguide --> "Growth rate"
     legend --> :topright
-    for (p, lo, hi) in bands
+    if any(>(0), w.rate_std)
         @series begin
             seriestype := :path
-            label := "$(round(Int, 100p))%"
+            label := ""
             linewidth := 0
-            fillrange := hi
-            fillalpha --> 0.25
-            seriescolor --> 1
-            tg, lo
+            fillrange := w.rate_mean .+ w.rate_std
+            fillalpha --> 0.3
+            seriescolor --> :gray
+            w.t, w.rate_mean .- w.rate_std
         end
-    end
-    @series begin
-        label := "median"
-        linewidth --> 2
-        seriescolor --> 1
-        tg, med
     end
     @series begin
         seriestype := :scatter
-        label := "rates"
+        label := "Data"
         markersize --> 2
+        markerstrokewidth --> 0
         seriescolor --> :black
-        if any(>(0), w.rate_std)
-            yerror := w.rate_std
-        end
         w.t, w.rate_mean
+    end
+    tend = w isa PastWave ? w.T : w.tlast
+    segments = [(range(0, tend; length = npoints), 1, "Estimate")]
+    if w isa CurrentWave
+        push!(segments, (range(w.tlast, max(w.tlast, median(vec(post[:T]))); length = npoints), 2,
+            "Forecast"))
+    end
+    for (tg, color, name) in segments
+        med, bands = _bands(_rates(post, tg), sig)
+        for (lo, hi) in bands
+            @series begin
+                seriestype := :path
+                label := ""
+                linewidth := 0
+                fillrange := hi
+                fillalpha --> 0.25
+                seriescolor --> color
+                tg, lo
+            end
+        end
+        @series begin
+            label := name
+            linewidth --> 2
+            seriescolor --> color
+            tg, med
+        end
     end
     if inflections
         @series begin
             seriestype := :vline
-            label := "inflections"
+            label := "Inflections"
             linestyle --> :dash
             seriescolor --> :gray
             [median(vec(post[k])) for k in _INFLECTIONS if k !== :T || w isa CurrentWave]
@@ -59,15 +76,17 @@ end
     end
 end
 
+const _GUIDES = (rate = "Growth rate", log_incidence = "Log incidence", incidence = "Incidence")
+
 @recipe function f(fc::WaveForecast; target = :incidence, sig = [0.5, 0.9])
     med, bands = _bands(fc[target], sig)
-    xguide --> "time since the wave start"
-    yguide --> replace(string(target), "_" => " ")
+    xguide --> "Time since wave start"
+    yguide --> _GUIDES[target]
     legend --> :topright
-    for (p, lo, hi) in bands
+    for (lo, hi) in bands
         @series begin
             seriestype := :path
-            label := "$(round(Int, 100p))%"
+            label := ""
             linewidth := 0
             fillrange := hi
             fillalpha --> 0.25
@@ -76,7 +95,7 @@ end
         end
     end
     @series begin
-        label := "median"
+        label := "Forecast"
         linewidth --> 2
         seriescolor --> 2
         fc.t, med

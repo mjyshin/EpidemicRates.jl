@@ -85,16 +85,26 @@ end
 RecipesBase.is_key_supported(::Symbol) = true
 
 @testset "plot recipes" begin
+    labels(series) = [get(x.plotattributes, :label, nothing) for x in series]
     model = WaveModel(; ndraws = 100, nchains = 2)
     post = fit(model, PastWave(past3[1].rate_mean, past3[1].t; T = past3[1].T, rate_std = 0.002);
         rng = Xoshiro(70))
     series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), post)
-    @test length(series) == 5                    # two bands, median, rates, inflections
-    @test series[4].plotattributes[:yerror] == fill(0.002, length(post.wave.t))
-    @test length(RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.9], :inflections => false),
-        post)) == 3
+    @test labels(series) == ["", "Data", "", "", "Estimate", "Inflections"]
+    @test series[1].plotattributes[:fillrange] == post.wave.rate_mean .+ 0.002
+    @test series[5].plotattributes[:seriescolor] == 1
+    @test labels(RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.9], :inflections => false),
+        post)) == ["", "Data", "", "Estimate"]
+
     t, r = synthetic(θtrue, 30; rng = Xoshiro(71))
     curr = fit(WaveModel(model; prior = DefaultPrior(; duration = 65)), CurrentWave(r, t); rng = Xoshiro(72))
+    series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)
+    @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast", "Inflections"]
+    forecast = series[7].plotattributes
+    @test forecast[:seriescolor] == 2 && first(series[7].args[1]) == 30
+    @test last(series[7].args[1]) ≈ median(vec(curr[:T]))
+
     fc = predict(curr, 0:20; logx_mean = 0, nextwave = nothing)
-    @test length(RecipesBase.apply_recipe(Dict{Symbol, Any}(:target => :rate), fc)) == 3
+    series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:target => :rate), fc)
+    @test labels(series) == ["", "", "Forecast"]
 end
