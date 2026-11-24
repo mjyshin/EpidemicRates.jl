@@ -23,9 +23,9 @@ end
     @test waves.current.tlast ≈ 181 - starts3[3] atol = 0.1
     @test [w.i for w in waves.past] == [11:74, 75:144] && waves.current.i == 145:181
     @test waves.past[1].t == (11:74) .- waves.starts[1]
-    @test waves.past[2].rate_mean == r[75:144]
+    @test waves.past[2].growth_rate_mean == r[75:144]
     @test waves.past[2].start == waves.starts[2]
-    @test all(w -> all(iszero, w.rate_std), waves.past)
+    @test all(w -> all(iszero, w.growth_rate_std), waves.past)
     @test segment(r, 1:181).starts == waves.starts
     @test sprint(show, MIME"text/plain"(), waves) isa String
 end
@@ -59,28 +59,43 @@ end
     @test_throws DomainError segment(r; min_duration = -1)
 end
 
-@testset "rate_std is aligned to the end of the series" begin
+@testset "growth_rate_std is aligned to the end of the series" begin
     r = series(181)
-    waves = segment(r; rate_std = [0.001, 0.002, 0.003])
-    @test all(==(0.001), waves.past[1].rate_std)
-    @test waves.current.rate_std[(end - 2):end] == [0.001, 0.002, 0.003]
-    @test all(==(0.001), waves.current.rate_std[1:(end - 3)])
-    @test all(==(0.004), segment(r; rate_std = 0.004).current.rate_std)
+    waves = segment(r; growth_rate_std = [0.001, 0.002, 0.003])
+    @test all(==(0.001), waves.past[1].growth_rate_std)
+    @test waves.current.growth_rate_std[(end - 2):end] == [0.001, 0.002, 0.003]
+    @test all(==(0.001), waves.current.growth_rate_std[1:(end - 3)])
+    @test all(==(0.004), segment(r; growth_rate_std = 0.004).current.growth_rate_std)
     s = collect(range(0.001, 0.01; length = 181))
-    @test segment(r; rate_std = s).past[2].rate_std == s[75:144]
-    @test_throws DimensionMismatch segment(r; rate_std = zeros(182))
-    @test_throws DimensionMismatch segment(r; rate_std = Float64[])
+    @test segment(r; growth_rate_std = s).past[2].growth_rate_std == s[75:144]
+    @test_throws DimensionMismatch segment(r; growth_rate_std = zeros(182))
+    @test_throws DimensionMismatch segment(r; growth_rate_std = Float64[])
+end
+
+@testset "the log incidence is cut with the rates" begin
+    r = series(181)
+    x = cumsum(r)
+    waves = segment(r; logincidence_mean = x, logincidence_std = [0.01, 0.02])
+    @test waves.past[2].logincidence_mean == x[75:144] && waves.current.logincidence_mean == x[145:181]
+    @test waves.current.logincidence_std[(end - 1):end] == [0.01, 0.02]
+    @test all(==(0.01), waves.past[1].logincidence_std)
+    @test isnothing(segment(r).current.logincidence_mean) && all(iszero, segment(r).current.logincidence_std)
+    @test_throws DimensionMismatch segment(r; logincidence_mean = x[2:end])
+    @test_throws DimensionMismatch segment(r; logincidence_mean = x, logincidence_std = zeros(182))
+    @test_throws DomainError CurrentWave([0.1, 0.2], [0, 1]; logincidence_mean = [1, 2], logincidence_std = -1)
+    w = CurrentWave(waves.current; logincidence_std = 0.05)
+    @test w.logincidence_mean == waves.current.logincidence_mean && all(==(0.05), w.logincidence_std)
 end
 
 @testset "revision error is replaced afterwards" begin
     waves = segment(series(181))
     s = collect(range(0.001, 0.01; length = 181))
-    w = CurrentWave(waves.current; rate_std = s[waves.current.i])
-    @test w.rate_std == s[145:181] && w.rate_mean == waves.current.rate_mean && w.tlast == waves.current.tlast
-    @test w.i == waves.current.i && PastWave(waves.past[1]; rate_bias = 0).i == 11:74
-    c = PastWave(waves.past[1]; rate_bias = 0.001)
-    @test all(==(0.001), c.rate_bias) && c.T == waves.past[1].T && c.start == waves.past[1].start
-    @test_throws DimensionMismatch CurrentWave(waves.current; rate_std = s)
+    w = CurrentWave(waves.current; growth_rate_std = s[waves.current.i])
+    @test w.growth_rate_std == s[145:181] && w.growth_rate_mean == waves.current.growth_rate_mean && w.tlast == waves.current.tlast
+    @test w.i == waves.current.i && PastWave(waves.past[1]; growth_rate_bias = 0).i == 11:74
+    c = PastWave(waves.past[1]; growth_rate_bias = 0.001)
+    @test all(==(0.001), c.growth_rate_bias) && c.T == waves.past[1].T && c.start == waves.past[1].start
+    @test_throws DimensionMismatch CurrentWave(waves.current; growth_rate_std = s)
 end
 
 @testset "a wave built by hand indexes itself" begin

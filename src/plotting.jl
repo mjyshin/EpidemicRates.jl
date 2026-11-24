@@ -7,7 +7,7 @@
 _alpha(sig) = 1 / (length(unique(sig)) + 1)
 
 # Data as dots over the central intervals of its error at the levels `sig`, in light grey, mapped by the
-# monotone `f` (the inverse transform for the incidence, so that the intervals stay exact).
+# monotone `f` (`exp` for the incidence, so that the intervals stay exact).
 struct _DataPlot{F}
     t::Vector{Float64}
     mean::Vector{Float64}
@@ -81,7 +81,7 @@ end
     yguide --> "Growth rate"
     legend --> :topright
     @series begin
-        _DataPlot(w.t, w.rate_mean, w.rate_std, identity, sig)
+        _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, sig)
     end
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
@@ -89,8 +89,8 @@ end
     if w isa CurrentWave
         h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
-        fc = predict(post, h; log_incidence_mean = 0, nextwave, residual)
-        push!(segments, (fc.t, fc.rate, 3, "Forecast"))
+        fc = _forecast(post, h, 0.0, 0.0; nextwave, residual)
+        push!(segments, (fc.t, fc.growth_rate, 3, "Forecast"))
     end
     for (tg, rates, color, name) in segments
         med, bands = _bands(rates, sig)
@@ -115,21 +115,18 @@ end
 end
 
 function _forecast_data(fc, target, sig)
-    if target === :rate
-        w = fc.posterior.wave
-        return _DataPlot(w.t, w.rate_mean, w.rate_std, identity, sig)
-    end
-    d = fc.data
-    isnothing(d) && return nothing
-    f = target === :incidence ? fc.inverse : identity
-    return _DataPlot(d.t, d.log_incidence_mean, d.log_incidence_std, f, sig)
+    w = fc.posterior.wave
+    target === :growth_rate && return _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, sig)
+    isnothing(w.logincidence_mean) && return nothing
+    f = target === :incidence ? exp : identity
+    return _DataPlot(w.t, w.logincidence_mean, w.logincidence_std, f, sig)
 end
 
-const _GUIDES = (rate = "Growth rate", log_incidence = "Log incidence", incidence = "Incidence")
+const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", incidence = "Incidence")
 
 # Split at the last observation: an Estimate where a forecast that starts earlier overlaps the data, and
-# the Forecast after it, sharing the point at the split. Behind them, the data: the wave's rates, or the
-# log incidence given to `predict` as vectors.
+# the Forecast after it, sharing the point at the split. Behind them, the data: the wave's growth rates or
+# its log incidence.
 @recipe function f(fc::WaveForecast; target = :incidence, sig = [0.5, 0.9])
     X = fc[target]
     data = _forecast_data(fc, target, sig)

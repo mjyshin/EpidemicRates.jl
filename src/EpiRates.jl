@@ -44,7 +44,7 @@ include("plotting.jl")
 
 export fit, predict, mean, median, quantile, rhat, ess, summarystats
 export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough, incidence_peak
-export growth_rate, log_incidence, incidence
+export growth_rate, logincidence, incidence
 export FixedShape, DiscreteShape, ContinuousShape
 export Durations, InflectionTimes, Fractions, Amplitudes, Areas
 export PastWave, CurrentWave, Waves, segment

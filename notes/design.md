@@ -89,7 +89,7 @@ Names are ASCII, and the paper's symbols go in docstrings:
 | old name | new name |
 |---|---|
 | `r̂` | `growth_rate` (`rate` would clash with the exported `Distributions.rate`) |
-| `R̂` | `log_incidence` |
+| `R̂` | `logincidence` |
 | `x̂` | `incidence` |
 | (rate peak, Δ₁) | `rate_peak` |
 | (incidence peak, T_zero) | `incidence_peak` (one name for one meaning) |
@@ -105,7 +105,7 @@ WaveModel(; shape, times, amplitudes, prior, sampler, ndraws, nchains)   # FourP
   shape      :: FixedShape(κ) | DiscreteShape(κs) | ContinuousShape(lo, hi) (default; a number means FixedShape)
   times      :: Durations() | InflectionTimes() | Fractions()                     (AbstractTimeParametrisation)
   amplitudes :: Amplitudes() | Areas()                                      (AbstractAmplitudeParametrisation)
-PastWave, CurrentWave   # (rate_mean, t; rate_std, rate_bias, i) on the wave clock; T known vs censored at tlast
+PastWave, CurrentWave   # (growth_rate_mean, t; growth_rate_std, growth_rate_bias, i) on the wave clock; T known vs censored at tlast
 DefaultPrior, IndependentPrior   # AbstractWavePrior: marginals(prior, model, wave) → NamedTuple
                                  # fitted κ prior: rescaled Beta (continuous) or Categorical (discrete)
 WavePosterior               # public: model, wave, retcode, stats, chain; draws read by post[:name]
@@ -217,9 +217,10 @@ bias(rev, :r, 0:30); std(rev, :logx, 0:30)
 rev = fit(EmpiricalRevision(; combine = :smoother), v; upto = τ)   # add the smoother's own σ² when it has one (E3)
 
 ## 3. Waves at vintage τ ##
-waves = segment(rate_mean, t; rate_std, min_duration = 40)  # t optional; rate_std aligned to the end; or starts
-waves.past; waves.current; waves.starts         # fields t, rate_mean, rate_std, rate_bias, i, start
-w = CurrentWave(waves.current; rate_std)            # replace the revision error afterwards
+waves = segment(growth_rate_mean, t; growth_rate_std, logincidence_mean, logincidence_std,
+                min_duration = 40)              # t optional; stds aligned to the end; or starts
+waves.past; waves.current; waves.starts         # fields t, growth_rate_mean/_std/_bias, logincidence_mean/_std, i, start
+w = CurrentWave(waves.current; growth_rate_std)            # replace the revision error afterwards
 
 ## 4. Shape and parameters ##
 settings = (;
@@ -228,7 +229,7 @@ settings = (;
     amplitudes = Amplitudes(),               # E1: Areas() = log(x_peak/x₀), log(x_trough/x_peak)
 )
 θ = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54, T = 65, κ = 1.0)
-growth_rate(θ, t); log_incidence(θ, t); incidence(θ, t; anchor = (t_a, x_a))
+growth_rate(θ, t); logincidence(θ, t); incidence(θ, t; anchor = (t_a, x_a))
 rate_peak(θ); zerotime(θ); troughtime(θ); duration(θ)  # inflection times; zerotime = incidence peak time
 
 ## 5. Fitting ##
@@ -254,12 +255,10 @@ shape_weights(post)                           # posterior probability of each κ
 turing_model(model, w)                        # the DynamicPPL model, for condition/fix/predict by hand
 
 ## 6. Forecast ##
-fc = predict(post, -7:28;                    # StatsAPI.predict; starts at the earliest horizon if negative
-    log_incidence_mean = trend_mean,         # end-aligned vector reaching back to the start, or a number there
-    log_incidence_std  = trend_std,          # start drawn from Normal(mean, std) per draw; vector → observed peak
-    nextwave  = prior,                       # default: fit prior refitted with the current wave; WaveParams; nothing
-    inverse   = exp)                         # expm1 if the incidence was log1p-transformed
-fc[:incidence]; fc[:rate]; fc[:log_incidence]   # draws × horizons
+fc = predict(post, -7:28;                    # StatsAPI.predict; starts at the earliest horizon if negative,
+    nextwave  = prior)                       # from the wave's log incidence, drawn from Normal(mean, std) per draw
+                                             # default nextwave: fit prior refitted with the current wave; WaveParams; nothing
+fc[:incidence]; fc[:growth_rate]; fc[:logincidence]   # draws × horizons; incidence = exp(log incidence)
 quantile(fc, :incidence, (0.05, 0.5, 0.95))  # horizons × levels
 incidence_peak(fc)                            # (time, value) draws: T_zero ahead, else / if higher the observed peak
 fc.h; fc.t; fc.anchor; fc.nextwaves           # horizons, wave-clock times, start, the (start, θ) next waves
@@ -272,7 +271,7 @@ bt = backtest(model, v; τs, horizons = 1:14, revision = EmpiricalRevision(; hor
 summary(bt)                                  # mean WIS per horizon, coverage before/after peak, peak errors
 
 ## 8. Plotting (RecipesBase) ##
-plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data with rate_std bands at sig, Estimate; curr adds Forecast via predict's next waves
+plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data with growth_rate_std bands at sig, Estimate; curr adds Forecast via predict's next waves
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
 # colours: Estimate 1, held-out data 2 (reserved), Forecast 3; medians at linewidth 3; a white residual's forecast
 # is drawn at the data's step, since white noise has no meaning between observations
@@ -307,7 +306,7 @@ example used future vintages.
 ```text
 src/EpiRates.jl              # explicit `using X: a, b`; exports; @public
 src/common.jl                # validation, show helpers
-src/shape.jl                 # g_κ, growth_rate, log_incidence, incidence, shape specs, amplitude coords
+src/shape.jl                 # g_κ, growth_rate, logincidence, incidence, shape specs, amplitude coords
 src/inference/wavemodel.jl   # AbstractWavePrior, WaveModel
 src/params.jl                # WaveParams, accessors, show
 src/transforms.jl            # z ↔ y bijections + log-Jacobians per data type
@@ -380,8 +379,8 @@ test/{runtests, test_shape, test_transforms, test_inference, test_forecast, test
 
 ### 8.6 GP residual: decisions (2026-11-23)
 
-**Unified (supersedes the points below where they differ).** Both residuals are rate_mean = r(t; θ) + f(t) + e,
-f ~ GP(0, ϵ² k), e ~ N(rate_bias, rate_std²), with k white (`WhiteResidual`) or Matérn-5/2 at lengthscale l
+**Unified (supersedes the points below where they differ).** Both residuals are growth_rate_mean = r(t; θ) + f(t) + e,
+f ~ GP(0, ϵ² k), e ~ N(growth_rate_bias, growth_rate_std²), with k white (`WhiteResidual`) or Matérn-5/2 at lengthscale l
 (`GPResidual`). ϵ is sampled in both, with its prior learned from past waves; only l is fixed, estimated by type-II
 ML (`fit(GPResidual(), posteriors)`). Sampling ϵ stays O(n²): D^(-1/2) K D^(-1/2) = QΛQᵀ is computed once per wave.
 Forecasts and plots include f for both kernels by pathwise conditioning (a joint prior draw corrected by each
@@ -390,16 +389,16 @@ l was tried and dropped: the factorisation per gradient step made a 27-day wave 
 
 - Model: rate_mean_i = r(t_i; θ) + f(t_i) + e_i, f ~ GP(0, ϵ² k_l) (Matérn-5/2), e_i ~ N(rate_bias_i, rate_std_i²).
 - Names: ϵ is the residual amplitude in both models (white: iid sd; GP: marginal sd), l the lengthscale; the white
-  model is the l → 0 limit. σ is not used, to keep it apart from `rate_std`.
+  model is the l → 0 limit. σ is not used, to keep it apart from `growth_rate_std`.
 - No separate white-noise parameter in the GP model: the rates are smoothed, so all misfit is smooth (type-II ML
-  sent it to ~1e-7). A fixed jitter keeps the Cholesky stable when `rate_std` is 0.
+  sent it to ~1e-7). A fixed jitter keeps the Cholesky stable when `growth_rate_std` is 0.
 - ψ = (ϵ, l) by type-II ML pooled over past waves, iterated once on the GP fits' residuals, then fixed; the
   covariance is factorised once per wave, so NUTS samples θ only. Prototype (scratchpad gp_proto.jl, 2022-10-01
   vintage): ϵ ≈ 0.0078, l ≈ 6.1 days; current fit 0.5 s (white 0.4 s), past[2] 1.7 s (0.7 s); 90% forecast bands
   covered the settled trend at 10-15/22/29 where the white model's did not.
 - Keep l well below a phase duration (prior or bound) so f does not absorb the wave.
 - Next: correlated real-time error (full smoother covariance, or revision correlation from vintages) instead of
-  diag(rate_std²), which overcounts correlated days.
+  diag(growth_rate_std²), which overcounts correlated days.
 - Implemented: `WaveModel(; residual = GPResidual(kernel; ϵ, l))`, `fit(GPResidual(), posteriors)` (type-II ML via
   Optim's Nelder-Mead at the posterior medians; refit and estimate again to refine), and `predict`/plots that
   condition the residual per draw (fixed matrices, so no fit per draw) and integrate it into the log incidence by
@@ -408,7 +407,7 @@ l was tried and dropped: the factorisation per gradient step made a 27-day wave 
   under the GP's peaked likelihood a poor start strands a chain (R-hat 2.4 on a test wave).
 - With a GP residual the posterior of the trough has a long tail (the residual can hide it), which mixes more slowly:
   R-hat up to ~1.02 at 4 × 1000 draws on simulated waves. The rates must be smooth or carry their noise in
-  `rate_std`; white noise without `rate_std` makes the GP interpolate it.
+  `growth_rate_std`; white noise without `growth_rate_std` makes the GP interpolate it.
 - On the data (2022-10-01): ψ refined to ϵ ≈ 0.0086, l ≈ 7.8 days; forecast peak 18 days after τ (90%: 7–34),
   against 24 (19–31) for the white model; the settled trend peaked about 14 days after τ.
 
@@ -424,6 +423,18 @@ COVID waves all fits converge (R-hat ≤ 1.008), l ≈ 9-10 days (90% ≈ 6-14),
 truth 6 and 54): 1-2 of 4 chains settle in it, R-hat 1.25-1.57; NUTS(0.9-0.95) removes divergences but not the
 modes. Kept on trial; drop it if the backtest does not favour it.
 
+### 8.6c Epidemiological names (2026-11-24)
+
+Users are epidemiologists, who know incidence and the growth rate (the derivative of the log incidence), so each
+quantity has one name used for the model function, the forecast key and the data: `growth_rate`, `logincidence`,
+`incidence`; data `growth_rate_mean/_std/_bias`, `logincidence_mean/_std`. Not borrowed from
+TimeSeriesDecompositions (`trend`), which may rename its fields. Julia style: no abbreviations (`incid`); `log`
+prefixed without an underscore as in `logpdf`, `logdet`; words otherwise separated (`growth_rate`, not
+`growthrate`); `rate` alone would clash with Distributions' export. The log transform is fixed (counts with zeros
+replaced, e.g. by 0.5): `inverse` was removed and the incidence is `exp` of the log incidence. The log incidence is
+data of the wave, given once to `segment` (or `CurrentWave`), so `predict(curr, h)` takes no data keywords and
+plots draw it behind the forecast.
+
 ### 8.7 Open issues (2026-11-23)
 
 - **`Areas` with `GPResidual` traps chains.** Over 5 seeds × 4 chains on a synthetic wave: InflectionTimes + Areas
@@ -434,9 +445,9 @@ modes. Kept on trial; drop it if the backtest does not favour it.
   error on the combination until `Areas` is reparametrised (e.g. per-day log growth).
 - **`decomp.rate.std` is not the real-time error.** On the COVID data it is ≈ 0.0064 almost everywhere (the GP
   smoother's posterior sd, correlated across days), comparable to or larger than ϵ. The likelihood then attributes
-  most deviations to it: the white Estimate keeps a share ϵ²/(ϵ² + rate_std²) ≈ 0.55, 0.15 and 0.02-0.11 of the
+  most deviations to it: the white Estimate keeps a share ϵ²/(ϵ² + growth_rate_std²) ≈ 0.55, 0.15 and 0.02-0.11 of the
   deviation on past[1], past[2] and the current wave. Past waves are settled, so their real-time error should be
-  ≈ 0. Until `EmpiricalRevision` exists, pass a full-length `rate_std` that is small before the last few weeks (a
+  ≈ 0. Until `EmpiricalRevision` exists, pass a full-length `growth_rate_std` that is small before the last few weeks (a
   short end-aligned vector fills the past with its first value).
 - **The GP can absorb part of the wave.** With `plot(post; residual = false)`, COVID past[1]'s GP mean curve has a
   shallower, later trough (A_trough ≈ 0.043 vs ≈ 0.055 in the data): its third phase (~10 days) is close to

@@ -99,15 +99,15 @@ function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, ::Nothing)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
     ϵ² = ϵ^2
     return sum(eachindex(w.t)) do i
-        v = ϵ² + w.rate_std[i]^2
-        e = w.rate_mean[i] - w.rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+        v = ϵ² + w.growth_rate_std[i]^2
+        e = w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
         -(e^2 / v + log(2π * v)) / 2
     end
 end
 
 function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, S::_Spectral)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
-    e = [w.rate_mean[i] - w.rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
     return _logdensity(S, e, ϵ)
 end
@@ -120,7 +120,7 @@ end
 
 function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, l, S::_Kalman)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
-    e = [w.rate_mean[i] - w.rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
     return _kalman_logdensity(S.kernel, w.t, e, S.d, ϵ, l)
 end
@@ -128,8 +128,8 @@ end
 _discrete(s::FixedShape, _) = ([s.κ], [0.0])
 _discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
 
-# The rates are rate_mean = r(t; θ) + f(t) + e, the residual f ~ GP(0, ϵ² k) (with a lengthscale l if sampled)
-# and the real-time error e ~ Normal(rate_bias, rate_std²). A discrete κ is summed
+# The rates are growth_rate_mean = r(t; θ) + f(t) + e, the residual f ~ GP(0, ϵ² k) (with a lengthscale l if sampled)
+# and the real-time error e ~ Normal(growth_rate_bias, growth_rate_std²). A discrete κ is summed
 # out; `lw` keeps the log posterior weight of each κ given the other parameters.
 @model function _wavemodel(w::AbstractWave, m, p::NamedTuple, S)
     a ~ to_submodel(_magnitude(m.amplitudes, p), false)

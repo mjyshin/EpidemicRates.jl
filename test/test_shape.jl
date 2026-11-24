@@ -88,13 +88,13 @@ end
     @test !all(diff(_profile.(u, -1.05)) .≥ 0)
 end
 
-@testset "log_incidence is the closed-form integral" begin
+@testset "logincidence is the closed-form integral" begin
     for κ in (-1.0, -0.6, 0.0, 0.4, 1.0)
         θ = WaveParams(; A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
             T = 80, κ)
         for t in (0.0, 5.0, 10.0, 22.0, 30.0, 40.0, 45.0, 60.0, 80.0, 95.0)
             exact, _ = quadgk(s -> growth_rate(θ, s), 0, t; rtol = 1e-12)
-            @test log_incidence(θ, t) ≈ exact atol = 1e-10
+            @test logincidence(θ, t) ≈ exact atol = 1e-10
         end
     end
 end
@@ -108,7 +108,7 @@ end
 end
 
 @testset "gradients" begin
-    f(x) = log_incidence(WaveParams(x[1], x[2], (x[3], x[4], x[5], x[6]), x[7]), 33.0)
+    f(x) = logincidence(WaveParams(x[1], x[2], (x[3], x[4], x[5], x[6]), x[7]), 33.0)
     x = [0.05, 0.03, 10.0, 20.0, 15.0, 35.0, 0.6]
     g = ForwardDiff.gradient(f, x)
     h = 1e-6
@@ -123,7 +123,7 @@ end
     @test sum(c.fractions) ≈ 1
     @test c.T == 65
     a = coords(Areas(), θ0)
-    @test a.rise ≈ log_incidence(θ0, 39)
+    @test a.rise ≈ logincidence(θ0, 39)
     @test all(EpiRates._amplitudes(Areas(), a, θ0.Δ, θ0.κ) .≈ (θ0.A_peak, θ0.A_trough))
 end
 

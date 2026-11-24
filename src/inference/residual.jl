@@ -3,8 +3,8 @@
 """
     AbstractResidual
 
-The misfit `f` of the rates around the four-phase wave: `rate_mean = r(t; θ) + f(t) + e`, with
-`f ~ GP(0, ϵ² k)` and the real-time error `e ~ Normal(rate_bias, rate_std²)`. The amplitude `ϵ` is
+The misfit `f` of the rates around the four-phase wave: `growth_rate_mean = r(t; θ) + f(t) + e`, with
+`f ~ GP(0, ϵ² k)` and the real-time error `e ~ Normal(growth_rate_bias, growth_rate_std²)`. The amplitude `ϵ` is
 sampled with the wave; the kernel `k` is white ([`WhiteResidual`](@ref)) or smooth ([`GPResidual`](@ref)).
 """
 abstract type AbstractResidual end
@@ -30,7 +30,7 @@ Smooth misfit, a Gaussian process with the stationary `kernel` at lengthscale `l
   from past waves.
 
 !!! note
-    The rates must be smooth, as a smoother's are, or carry their noise in `rate_std`: the GP cannot
+    The rates must be smooth, as a smoother's are, or carry their noise in `growth_rate_std`: the GP cannot
     explain independent noise and would interpolate it.
 """
 struct GPResidual{K} <: AbstractResidual
@@ -56,7 +56,7 @@ _kernel(::WhiteResidual) = WhiteKernel()
 _kernel(r::GPResidual) = with_lengthscale(r.kernel, r.l)
 
 # The variance of the real-time error, with a floor relative to the rates so that it can be inverted.
-_error_variance(w) = w.rate_std .^ 2 .+ 1e-12 * max(maximum(abs2, w.rate_mean), eps())
+_error_variance(w) = w.growth_rate_std .^ 2 .+ 1e-12 * max(maximum(abs2, w.growth_rate_mean), eps())
 
 # The covariance `ϵ² K + D` of a wave's residuals, `D` the real-time error variance, through the
 # eigenvectors `Q` and eigenvalues `λ` of `D^(-1/2) K D^(-1/2)`: it is `D^(1/2) Q (ϵ² Λ + I) Qᵀ D^(1/2)` for
@@ -109,7 +109,7 @@ function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Not
     return GPResidual(r.kernel; l = exp(only(Optim.minimizer(opt))))
 end
 
-_residuals(w::AbstractWave, θ::WaveParams) = w.rate_mean .- w.rate_bias .- growth_rate.(θ, w.t)
+_residuals(w::AbstractWave, θ::WaveParams) = w.growth_rate_mean .- w.growth_rate_bias .- growth_rate.(θ, w.t)
 
 # Draws of the residual at times `g`, conditioned for each posterior draw on its residuals and its amplitude
 # (and lengthscale): by forward filtering and backward sampling if the lengthscale is sampled, and otherwise

@@ -28,7 +28,7 @@ function _durationscale(p::DefaultPrior, ::CurrentWave)
 end
 
 function marginals(p::DefaultPrior, m::WaveModel, w::AbstractWave)
-    lo, hi = extrema(w.rate_mean)
+    lo, hi = extrema(w.growth_rate_mean)
     a = (hi - lo) / 2
     a > 0 || throw(ArgumentError("the rates are constant, so they cannot scale DefaultPrior."))
     D = _durationscale(p, w)

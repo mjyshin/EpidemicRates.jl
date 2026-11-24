@@ -6,8 +6,8 @@ ln(m, s) = LogNormal(log(m), s)
 covers(x, truth; p = 0.95) = quantile(vec(x), (1 - p) / 2) ≤ truth ≤ quantile(vec(x), (1 + p) / 2)
 
 # A wave whose rates carry no information, so the posterior is the (censored) prior.
-flat(::Type{CurrentWave}; tlast) = CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, rate_std = 1e3)
-flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, rate_std = 1e3)
+flat(::Type{CurrentWave}; tlast) = CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, growth_rate_std = 1e3)
+flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, growth_rate_std = 1e3)
 
 function prior_only(times, marg, wave; rng = Xoshiro(1))
     prior = IndependentPrior((; A_peak = ln(0.04, 0.3), A_trough = ln(0.04, 0.3), marg...,
@@ -137,7 +137,7 @@ end
     @test_throws ArgumentError PastWave([0.0, 0.0], [1, 0]; T = 2)
     @test_throws ArgumentError PastWave([0.0, 0.0], [0, 3]; T = 2)
     @test_throws ArgumentError CurrentWave([0.0, 0.0], [0, 3]; tlast = 2)
-    @test_throws DomainError CurrentWave([0.0, 0.0], [0, 1]; rate_std = -1)
+    @test_throws DomainError CurrentWave([0.0, 0.0], [0, 1]; growth_rate_std = -1)
 end
 
 @testset "posterior interface" begin

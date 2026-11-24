@@ -46,7 +46,7 @@ function _growth_rate(A_peak, A_trough, Δ, κ, t)
     return z
 end
 
-function _log_incidence(A_peak, A_trough, Δ, κ, t)
+function _logincidence(A_peak, A_trough, Δ, κ, t)
     Δ1, Δ2, Δ3, Δ4 = Δ
     G1 = _profile_integral(one(κ), κ)
     t1 = Δ1
@@ -74,11 +74,11 @@ The rate is zero outside ``[0, T]``: the wave model does not extend past its own
 growth_rate(θ::WaveParams, t::Real) = _growth_rate(θ.A_peak, θ.A_trough, θ.Δ, θ.κ, t)
 
 """
-    log_incidence(θ::WaveParams, t::Real)
+    logincidence(θ::WaveParams, t::Real)
 
 Return ``\\int_0^t r(s)\\,ds``, the log incidence relative to the wave start, in closed form.
 """
-log_incidence(θ::WaveParams, t::Real) = _log_incidence(θ.A_peak, θ.A_trough, θ.Δ, θ.κ, t)
+logincidence(θ::WaveParams, t::Real) = _logincidence(θ.A_peak, θ.A_trough, θ.Δ, θ.κ, t)
 
 """
     incidence(θ::WaveParams, t::Real; anchor = (0, 1))
@@ -87,7 +87,7 @@ Return the incidence ``x(t) = x_a \\exp(R(t) - R(t_a))`` that passes through `an
 """
 function incidence(θ::WaveParams, t::Real; anchor = (0, 1))
     t_a, x_a = anchor
-    return x_a * exp(log_incidence(θ, t) - log_incidence(θ, t_a))
+    return x_a * exp(logincidence(θ, t) - logincidence(θ, t_a))
 end
 
 """
@@ -190,8 +190,8 @@ coord_names(::Areas) = (:rise, :fall)
 coords(::Amplitudes, θ::WaveParams) = (A_peak = θ.A_peak, A_trough = θ.A_trough)
 function coords(::Areas, θ::WaveParams)
     k = inflections(θ)
-    R_zero = log_incidence(θ, k.T_zero)
-    return (rise = R_zero, fall = R_zero - log_incidence(θ, k.T))
+    R_zero = logincidence(θ, k.T_zero)
+    return (rise = R_zero, fall = R_zero - logincidence(θ, k.T))
 end
 
 _amplitudes(::Amplitudes, a, _, _) = (a.A_peak, a.A_trough)

@@ -16,7 +16,7 @@ function gp_wave(θ, rng; s = 1e-4)
     K = ψtrue.ϵ^2 .* kernelmatrix(with_lengthscale(Matern52Kernel(), ψtrue.l), t)
     f = cholesky(K + 1e-12I).L * randn(rng, length(t))
     return PastWave(growth_rate.(θ, t) .+ f .+ s .* randn(rng, length(t)), t; T = duration(θ),
-        rate_std = s)
+        growth_rate_std = s)
 end
 
 @testset "GPResidual validation" begin
@@ -30,19 +30,19 @@ end
 
 @testset "both residuals have the multivariate normal likelihood" begin
     t = collect(0.0:2.0:60.0)
-    w = CurrentWave(growth_rate.(θtrue, t) .+ 0.003 .* sin.(t ./ 4), t; rate_std = 0.001,
-        rate_bias = 0.0005)
+    w = CurrentWave(growth_rate.(θtrue, t) .+ 0.003 .* sin.(t ./ 4), t; growth_rate_std = 0.001,
+        growth_rate_bias = 0.0005)
     θ = WaveParams(θtrue; A_peak = 0.05, κ = 0.6)
     a = (A_peak = θ.A_peak, A_trough = θ.A_trough)
-    μ = growth_rate.(θ, t) .+ w.rate_bias
+    μ = growth_rate.(θ, t) .+ w.growth_rate_bias
     D = Diagonal(EpiRates._error_variance(w))
     loglik(S, ϵ) = EpiRates._loglik(w, Amplitudes(), a, θ.Δ, θ.κ, ϵ, nothing, S)
     for ϵ in (0.001, 0.005)
         K = kernelmatrix(with_lengthscale(Matern52Kernel(), 5.0), t)
         S = EpiRates._spectral(GPResidual(; l = 5.0), w)
-        @test loglik(S, ϵ) ≈ logpdf(MvNormal(μ, ϵ^2 .* K + D), w.rate_mean)
+        @test loglik(S, ϵ) ≈ logpdf(MvNormal(μ, ϵ^2 .* K + D), w.growth_rate_mean)
         white = EpiRates._spectral(WhiteResidual(), w)
-        @test loglik(white, ϵ) ≈ logpdf(MvNormal(μ, ϵ^2 * I + D), w.rate_mean)
+        @test loglik(white, ϵ) ≈ logpdf(MvNormal(μ, ϵ^2 * I + D), w.growth_rate_mean)
         @test loglik(white, ϵ) ≈ loglik(nothing, ϵ) rtol = 1e-8
     end
 end
@@ -65,14 +65,14 @@ end
     prior = fit(IndependentPrior(), posts)
     @test haskey(prior.marginals, :ϵ)
     w = gp_wave(θtrue, Xoshiro(83))
-    curr = CurrentWave(w.rate_mean[1:31], w.t[1:31]; rate_std = w.rate_std[1:31])
+    curr = CurrentWave(w.growth_rate_mean[1:31], w.t[1:31]; growth_rate_std = w.growth_rate_std[1:31])
     @test mixed(fit(WaveModel(model; prior = prior), curr; rng = Xoshiro(84)))
 end
 
 @testset "the residual conditioned on a wave" begin
     t = collect(0.0:1.0:40.0)
     bump = 0.004 .* exp.(-((t .- 20) ./ 6) .^ 2)
-    w = CurrentWave(growth_rate.(θtrue, t) .+ bump, t; rate_std = 1e-5)
+    w = CurrentWave(growth_rate.(θtrue, t) .+ bump, t; growth_rate_std = 1e-5)
     n = 4000
     for r in (GPResidual(; l = 5.0), WhiteResidual())
         model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
@@ -89,20 +89,20 @@ end
     rng = Xoshiro(86)
     w = gp_wave(θtrue, rng)
     t = w.t[1:31]
-    logx = log(100) .+ log_incidence.(θtrue, t)
+    logx = log(100) .+ logincidence.(θtrue, t)
     for r in (GPResidual(; ψtrue.l), WhiteResidual())
         model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65), ndraws = 300,
             nchains = 2)
-        wave = CurrentWave(w.rate_mean[1:31], t; rate_std = w.rate_std[1:31])
+        wave = CurrentWave(w.growth_rate_mean[1:31], t; growth_rate_std = w.growth_rate_std[1:31])
         curr = fit(model, wave; rng = Xoshiro(87))
-        fc = predict(curr, -7:40; log_incidence_mean = logx, nextwave = nothing, rng = Xoshiro(88))
-        @test all(≈(logx[end - 7]), fc[:log_incidence][:, 1])
-        lx, rt = fc[:log_incidence], fc[:rate]
+        fc = predict_from(curr, -7:40; logincidence_mean = logx, nextwave = nothing, rng = Xoshiro(88))
+        @test all(≈(logx[end - 7]), fc[:logincidence][:, 1])
+        lx, rt = fc[:logincidence], fc[:growth_rate]
 
         # The wave is integrated exactly and the residual by the trapezoid rule (on these daily times).
         θs = vec(curr.draws)
         f = rt .- [growth_rate(θ, s) for θ in θs, s in fc.t]
-        Δwave = diff([log_incidence(θ, s) for θ in θs, s in fc.t]; dims = 2)
+        Δwave = diff([logincidence(θ, s) for θ in θs, s in fc.t]; dims = 2)
         @test all(isapprox.(diff(lx; dims = 2) .- Δwave, (f[:, 1:(end - 1)] .+ f[:, 2:end]) ./ 2;
             atol = 1e-10))
         @test std(f[:, end]) > 0.5 * median(vec(curr[:ϵ]))   # far from the data: the residual's spread
@@ -113,9 +113,9 @@ end
         highest(d) = (span = fc.t .≤ duration(θs[d]); fc.t[span][argmax(lx[d, span])])
         @test all(d -> abs(pk.time[d] - highest(d)) ≤ 1, findall(inside))   # within each draw's wave
 
-        mean_only = predict(curr, -7:40; log_incidence_mean = logx, nextwave = nothing,
+        mean_only = predict_from(curr, -7:40; logincidence_mean = logx, nextwave = nothing,
             residual = false)
-        @test mean_only[:rate] ≈ [growth_rate(θ, s) for θ in θs, s in fc.t]
+        @test mean_only[:growth_rate] ≈ [growth_rate(θ, s) for θ in θs, s in fc.t]
 
         series = recipe(Dict{Symbol, Any}(), curr)
         @test count(x -> get(x.plotattributes, :label, "") == "Estimate", series) == 1
@@ -138,7 +138,7 @@ end
 
 @testset "Kalman paths match the conditional GP" begin
     t = collect(0.0:1.0:30.0)
-    w = CurrentWave(growth_rate.(θtrue, t) .+ 0.004 .* sin.(t ./ 5), t; rate_std = 2e-4)
+    w = CurrentWave(growth_rate.(θtrue, t) .+ 0.004 .* sin.(t ./ 5), t; growth_rate_std = 2e-4)
     n = 4000
     g = [5.5, 20.0, 30.0, 34.0, 60.0]
     paths = map((GPResidual(; l = 6.0), GPResidual())) do r
@@ -165,12 +165,12 @@ end
     @test haskey(prior.marginals, :l) && haskey(prior.marginals, :ϵ)
     w = gp_wave(θtrue, Xoshiro(93))
     t = w.t[1:31]
-    curr = fit(WaveModel(model; prior = prior), CurrentWave(w.rate_mean[1:31], t; rate_std = w.rate_std[1:31]);
+    curr = fit(WaveModel(model; prior = prior), CurrentWave(w.growth_rate_mean[1:31], t; growth_rate_std = w.growth_rate_std[1:31]);
         rng = Xoshiro(94))
     @test length(unique(curr[:l])) > 100 && all(isfinite, curr[:l])
-    logx = log(100) .+ log_incidence.(θtrue, t)
-    fc = predict(curr, -7:30; log_incidence_mean = logx, nextwave = nothing, rng = Xoshiro(95))
-    @test all(≈(logx[end - 7]), fc[:log_incidence][:, 1]) && all(isfinite, fc[:incidence])
+    logx = log(100) .+ logincidence.(θtrue, t)
+    fc = predict_from(curr, -7:30; logincidence_mean = logx, nextwave = nothing, rng = Xoshiro(95))
+    @test all(≈(logx[end - 7]), fc[:logincidence][:, 1]) && all(isfinite, fc[:incidence])
     @test count(x -> get(x.plotattributes, :label, "") == "Forecast",
         recipe(Dict{Symbol, Any}(), curr)) == 1
 end
