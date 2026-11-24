@@ -10,7 +10,8 @@ Index it by name for a matrix of draws × horizons: `fc[:rate]`, `fc[:log_incide
 
 Public fields: `posterior`, the [`WavePosterior`](@ref) forecast from; `h` and `t`; `anchor`, the time
 on the wave clock where the forecast starts; `nextwaves`, the waves drawn after the current one for each
-draw, as `(start, θ)` on the wave clock.
+draw, as `(start, θ)` on the wave clock; `data`, the log incidence given to `predict` as vectors, as
+`(; t, log_incidence_mean, log_incidence_std)` on the wave clock, or `nothing` if given as numbers.
 """
 struct WaveForecast{P <: WavePosterior, F}
     posterior::P
@@ -22,6 +23,8 @@ struct WaveForecast{P <: WavePosterior, F}
     log_incidence::Matrix{Float64}
     peaks::Vector{Tuple{Float64, Float64}}
     observed::Union{Nothing, @NamedTuple{time::Float64, log_incidence::Float64}}
+    data::Union{Nothing, @NamedTuple{t::Vector{Float64}, log_incidence_mean::Vector{Float64},
+        log_incidence_std::Vector{Float64}}}
     inverse::F
 end
 
@@ -112,7 +115,8 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
         end
     end
     observed = _observed(log_incidence_mean, w)
-    return WaveForecast(post, h, t, ta, nextwaves, rate, logx, peaks, observed, inverse)
+    data = _data(log_incidence_mean, log_incidence_std, w)
+    return WaveForecast(post, h, t, ta, nextwaves, rate, logx, peaks, observed, data, inverse)
 end
 
 _mean_rate(θ, ν, s) = growth_rate(θ, s) + sum(((a, η),) -> growth_rate(η, s - a), ν; init = 0.0)
@@ -163,6 +167,16 @@ function _aligned(x::AbstractVector, w)
     isempty(x) && throw(ArgumentError("the log incidence vector is empty."))
     n = min(length(x), length(w.t))
     return w.t[(end - n + 1):end], collect(Float64, x[(end - n + 1):end])
+end
+
+# The log incidence given as vectors, on the wave clock; a shorter or scalar standard deviation is aligned
+# to the end of the mean's times and padded with its first value, as in `segment`.
+_data(::Real, _, _) = nothing
+function _data(x::AbstractVector, s, w)
+    ts, xs = _aligned(x, w)
+    n = length(ts)
+    ss = s isa Real ? fill(Float64(s), n) : _align_end(collect(Float64, s[max(1, end - n + 1):end]), n)
+    return (t = ts, log_incidence_mean = xs, log_incidence_std = ss)
 end
 
 _observed(::Real, _) = nothing

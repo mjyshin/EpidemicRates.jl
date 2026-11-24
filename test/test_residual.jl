@@ -117,9 +117,9 @@ end
             residual = false)
         @test mean_only[:rate] ≈ [growth_rate(θ, s) for θ in θs, s in fc.t]
 
-        series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)
+        series = recipe(Dict{Symbol, Any}(), curr)
         @test count(x -> get(x.plotattributes, :label, "") == "Estimate", series) == 1
-        smooth = RecipesBase.apply_recipe(Dict{Symbol, Any}(:residual => false), curr)
+        smooth = recipe(Dict{Symbol, Any}(:residual => false), curr)
         estimate = only(filter(x -> get(x.plotattributes, :label, "") == "Estimate", smooth))
         tg, med = estimate.args
         @test length(tg) == 200 && med ≈ [median([growth_rate(θ, s) for θ in θs]) for s in tg]
@@ -172,5 +172,5 @@ end
     fc = predict(curr, -7:30; log_incidence_mean = logx, nextwave = nothing, rng = Xoshiro(95))
     @test all(≈(logx[end - 7]), fc[:log_incidence][:, 1]) && all(isfinite, fc[:incidence])
     @test count(x -> get(x.plotattributes, :label, "") == "Forecast",
-        RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)) == 1
+        recipe(Dict{Symbol, Any}(), curr)) == 1
 end

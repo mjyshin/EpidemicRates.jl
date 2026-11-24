@@ -107,26 +107,33 @@ end
 # Plots defines this; recipes are applied here without it.
 RecipesBase.is_key_supported(::Symbol) = true
 
+# The series of a recipe, with the data's nested recipe expanded as Plots would.
+function recipe(d, x)
+    nested(s) = length(s.args) == 1 && only(s.args) isa EpiRates._DataPlot
+    expand(s) = nested(s) ? RecipesBase.apply_recipe(copy(s.plotattributes), only(s.args)) : [s]
+    return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x)))
+end
+
 @testset "plot recipes" begin
     labels(series) = [get(x.plotattributes, :label, nothing) for x in series]
     model = WaveModel(; ndraws = 100, nchains = 2)
     post = fit(model, PastWave(past3[1].rate_mean, past3[1].t; T = past3[1].T, rate_std = 0.002);
         rng = Xoshiro(70))
-    series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), post)
+    series = recipe(Dict{Symbol, Any}(), post)
     @test labels(series) == ["", "", "Data", "", "", "Estimate"]
     @test series[1].plotattributes[:fillrange] ≈ post.wave.rate_mean .+ 1.6448536269514722 * 0.002
     @test series[2].plotattributes[:fillrange] ≈ post.wave.rate_mean .+ 0.6744897501960817 * 0.002
     @test series[6].plotattributes[:seriescolor] == 1
     @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 3, (1, 2, 4, 5))
-    three = RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.5, 0.8, 0.9, 0.9]), post)
+    three = recipe(Dict{Symbol, Any}(:sig => [0.5, 0.8, 0.9, 0.9]), post)
     @test count(x -> haskey(x.plotattributes, :fillrange) && x.plotattributes[:seriescolor] == 1, three) == 3
     @test three[3].plotattributes[:fillalpha] == 1 / 4
-    @test labels(RecipesBase.apply_recipe(Dict{Symbol, Any}(:sig => [0.9]), post)) ==
+    @test labels(recipe(Dict{Symbol, Any}(:sig => [0.9]), post)) ==
           ["", "Data", "", "Estimate"]
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(71))
     curr = fit(WaveModel(model; prior = DefaultPrior(; duration = 65)), CurrentWave(r, t); rng = Xoshiro(72))
-    series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)
+    series = recipe(Dict{Symbol, Any}(), curr)
     @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast"]
     forecast = series[7].plotattributes
     @test forecast[:seriescolor] == 3 && first(series[7].args[1]) == 30
@@ -134,18 +141,36 @@ RecipesBase.is_key_supported(::Symbol) = true
     @test all(≈(1), diff(series[7].args[1]))              # white noise at the data's daily step
     ν = WaveParams(θtrue; A_peak = 0.03)
     function band(next)
-        series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:nextwave => next), curr)
+        series = recipe(Dict{Symbol, Any}(:nextwave => next), curr)
         return series[5].plotattributes[:fillrange]
     end
     @test band(ν) != band(nothing)                   # the plotted forecast uses the next wave
 
     fc = predict(curr, 0:20; log_incidence_mean = 0, nextwave = nothing)
-    series = RecipesBase.apply_recipe(Dict{Symbol, Any}(:target => :rate), fc)
-    @test labels(series) == ["", "", "Forecast"]
+    series = recipe(Dict{Symbol, Any}(:target => :rate), fc)
+    @test labels(series) == ["Data", "", "", "Forecast"]         # the rates, without a real-time error
+    @test series[1].args == (curr.wave.t, curr.wave.rate_mean)
     early = predict(curr, -7:20; log_incidence_mean = 0, nextwave = nothing)
-    series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), early)
-    @test labels(series) == ["", "", "Estimate", "", "", "Forecast"]
+    series = recipe(Dict{Symbol, Any}(), early)
+    @test labels(series) == ["", "", "Estimate", "", "", "Forecast"]   # no data from a number
     @test series[3].args[1] == 23:30 && series[6].args[1] == 30:50
     @test series[3].plotattributes[:seriescolor] == 1 && series[6].plotattributes[:seriescolor] == 3
     @test series[3].plotattributes[:linewidth] == 3
+
+    # The log incidence given as vectors is drawn behind, with its intervals, exact under the transform.
+    logx = log(100) .+ log_incidence.(θtrue, t)
+    s = collect(range(0.01, 0.05; length = 10))                # the last 10 days; earlier ones take s[1]
+    fc = predict(curr, -7:20; log_incidence_mean = logx, log_incidence_std = s, nextwave = nothing)
+    @test fc.data.t == t && fc.data.log_incidence_mean == logx
+    @test fc.data.log_incidence_std == [fill(0.01, length(t) - 10); s]
+    series = recipe(Dict{Symbol, Any}(), fc)
+    @test labels(series) == ["", "", "Data", "", "", "Estimate", "", "", "Forecast"]
+    @test series[3].args == (t, exp.(logx)) && series[3].plotattributes[:seriescolor] == :black
+    @test series[1].args[2] ≈ exp.(logx .- 1.6448536269514722 .* fc.data.log_incidence_std)
+    @test series[1].plotattributes[:fillrange] ≈ exp.(logx .+ 1.6448536269514722 .* fc.data.log_incidence_std)
+    @test series[1].plotattributes[:seriescolor] == :lightgray
+    logged = recipe(Dict{Symbol, Any}(:target => :log_incidence), fc)
+    @test logged[3].args == (t, logx)
+    @test predict(curr, -7:20; log_incidence_mean = logx[(end - 9):end], log_incidence_std = 0.02,
+        nextwave = nothing).data.log_incidence_std == fill(0.02, 10)
 end

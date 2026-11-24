@@ -6,6 +6,43 @@
 
 _alpha(sig) = 1 / (length(unique(sig)) + 1)
 
+# Data as dots over the central intervals of its error at the levels `sig`, in light grey, mapped by the
+# monotone `f` (the inverse transform for the incidence, so that the intervals stay exact).
+struct _DataPlot{F}
+    t::Vector{Float64}
+    mean::Vector{Float64}
+    std::Vector{Float64}
+    f::F
+    sig::Vector{Float64}
+end
+_DataPlot(t, mean, std, f, sig) = _DataPlot(collect(Float64, t), collect(Float64, mean),
+    collect(Float64, std), f, collect(Float64, sig))
+
+@recipe function f(d::_DataPlot)
+    if any(>(0), d.std)
+        for p in sort(unique(d.sig); rev = true)
+            z = quantile(Normal(), (1 + p) / 2)
+            @series begin
+                seriestype := :path
+                label := ""
+                linewidth := 0
+                fillrange := d.f.(d.mean .+ z .* d.std)
+                fillalpha --> _alpha(d.sig)
+                seriescolor --> :lightgray
+                d.t, d.f.(d.mean .- z .* d.std)
+            end
+        end
+    end
+    @series begin
+        seriestype := :scatter
+        label := "Data"
+        markersize --> 2
+        markerstrokewidth --> 0
+        seriescolor --> :black
+        d.t, d.f.(d.mean)
+    end
+end
+
 function _bands(X, sig)
     med = [median(c) for c in eachcol(X)]
     bands = map(sort(unique(sig); rev = true)) do p
@@ -43,27 +80,8 @@ end
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
     legend --> :topright
-    if any(>(0), w.rate_std)                 # the real-time error's central intervals at the levels `sig`
-        for p in sort(unique(sig); rev = true)
-            z = quantile(Normal(), (1 + p) / 2)
-            @series begin
-                seriestype := :path
-                label := ""
-                linewidth := 0
-                fillrange := w.rate_mean .+ z .* w.rate_std
-                fillalpha --> _alpha(sig)
-                seriescolor --> :lightgray
-                w.t, w.rate_mean .- z .* w.rate_std
-            end
-        end
-    end
     @series begin
-        seriestype := :scatter
-        label := "Data"
-        markersize --> 2
-        markerstrokewidth --> 0
-        seriescolor --> :black
-        w.t, w.rate_mean
+        _DataPlot(w.t, w.rate_mean, w.rate_std, identity, sig)
     end
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
@@ -96,12 +114,30 @@ end
     end
 end
 
+function _forecast_data(fc, target, sig)
+    if target === :rate
+        w = fc.posterior.wave
+        return _DataPlot(w.t, w.rate_mean, w.rate_std, identity, sig)
+    end
+    d = fc.data
+    isnothing(d) && return nothing
+    f = target === :incidence ? fc.inverse : identity
+    return _DataPlot(d.t, d.log_incidence_mean, d.log_incidence_std, f, sig)
+end
+
 const _GUIDES = (rate = "Growth rate", log_incidence = "Log incidence", incidence = "Incidence")
 
 # Split at the last observation: an Estimate where a forecast that starts earlier overlaps the data, and
-# the Forecast after it, sharing the point at the split.
+# the Forecast after it, sharing the point at the split. Behind them, the data: the wave's rates, or the
+# log incidence given to `predict` as vectors.
 @recipe function f(fc::WaveForecast; target = :incidence, sig = [0.5, 0.9])
     X = fc[target]
+    data = _forecast_data(fc, target, sig)
+    if !isnothing(data)
+        @series begin
+            data
+        end
+    end
     k = findlast(≤(fc.posterior.wave.tlast), fc.t)
     segments = isnothing(k) || k == 1 ? [(1:length(fc.t), 3, "Forecast")] :
                [(1:k, 1, "Estimate"), (k:length(fc.t), 3, "Forecast")]
