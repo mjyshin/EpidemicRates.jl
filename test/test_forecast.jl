@@ -73,6 +73,9 @@ end
     s = [0.01, 0.02]
     @test predict(curr, h; logincidence_mean = logx, logincidence_std = s).wave.logincidence_std ==
           [fill(0.01, length(t) - 2); s]
+    long = predict(curr, h; logincidence_mean = [zeros(40); logx], logincidence_std = [ones(40); 0.1 .* logx],
+        rng = Xoshiro(66))                                       # a whole series is clipped to the wave
+    @test long.wave.logincidence_mean == logx && long.wave.logincidence_std == 0.1 .* logx
     @test_throws DomainError predict_from(curr, -31:1; logincidence_mean = 0)
     @test_throws MethodError predict(fit(model, past3[1]; rng = Xoshiro(65)), h)
 end

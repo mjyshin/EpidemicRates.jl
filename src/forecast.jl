@@ -61,8 +61,9 @@ pull of the most recent oscillations. Each draw sets the log incidence there to 
 
 - `logincidence_mean`, `logincidence_std`: the estimated log incidence at the wave's times and its
   standard deviation, by default the wave's own (given to [`segment`](@ref) or [`CurrentWave`](@ref)).
-  Give them here to forecast a fit from another estimate without refitting; a shorter or scalar
-  `logincidence_std` is aligned to the end, as in `segment`.
+  Give them here to forecast a fit from another estimate without refitting. Vectors are aligned to the
+  end of the wave, at the analysis date: a longer one, such as the whole series, is clipped to the wave,
+  and a shorter or scalar `logincidence_std` covers the last observations, as in `segment`.
 - `nextwave`: what follows the current wave, wave after wave, as far as the horizons reach: a prior
   ([`AbstractWavePrior`](@ref EpiRates.AbstractWavePrior)), drawn afresh for each draw; a
   [`WaveParams`](@ref), the same for every draw; or `nothing`, a growth rate of zero after the wave. The
@@ -79,10 +80,14 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
     isnothing(logincidence_mean) && throw(ArgumentError("no log incidence to start the forecast from; give \
         logincidence_mean (and logincidence_std) to segment, CurrentWave or predict."))
     n = length(post.wave)
-    w = CurrentWave(post.wave; logincidence_mean,
-        logincidence_std = _align_end(logincidence_std, n, :logincidence_std))
+    w = CurrentWave(post.wave; logincidence_mean = _clip_end(logincidence_mean, n),
+        logincidence_std = _align_end(_clip_end(logincidence_std, n), n, :logincidence_std))
     return _forecast(post, h, w; nextwave, residual, rng)
 end
+
+# The last `n` entries of a vector longer than the wave, aligned to the analysis date.
+_clip_end(x, _) = x
+_clip_end(x::AbstractVector, n) = length(x) > n ? x[(end - n + 1):end] : x
 
 # A forecast from the log incidence of the wave `w`, or from zero if it has none (as the plots of the growth
 # rate do, which do not depend on it).
