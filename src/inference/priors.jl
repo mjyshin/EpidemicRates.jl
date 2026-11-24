@@ -115,8 +115,8 @@ function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior};
 end
 
 # The draws of one wave that a prior is fitted to.
-_thin(post::WavePosterior) = (θ = vec(post.draws), ϵ = vec(post.ϵ),
-    l = isnothing(post.l) ? nothing : vec(post.l), weights = post.shape_weights)
+_thin(post::WavePosterior) = (θ = vec(post.wave_params), ϵ = vec(_ϵ(post)),
+    l = (l = _l(post); isnothing(l) ? nothing : vec(l)), weights = post.shape_weights)
 
 function _fit_waves(family, model, floor, waves)
     n = minimum(w -> length(w.θ), waves)

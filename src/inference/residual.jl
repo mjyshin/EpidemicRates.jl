@@ -125,7 +125,7 @@ function _residual_paths(rng, r::AbstractResidual, post, g)
     L = _psd_factor(Symmetric(kernelmatrix(k, [w.t; g])))
     Kgo = kernelmatrix(k, g, w.t)
     F = Matrix{Float64}(undef, length(post), length(g))
-    for (d, (θ, ϵ)) in enumerate(zip(vec(post.draws), vec(post.ϵ)))
+    for (d, (θ, ϵ)) in enumerate(zip(vec(post.wave_params), vec(_ϵ(post))))
         u = ϵ .* (L * randn(rng, size(L, 1)))
         e = _residuals(w, θ) .- u[1:n] .- sd .* randn(rng, n)
         F[d, :] = u[(n + 1):end] .+ ϵ^2 .* (Kgo * _solve(S, e, ϵ))
@@ -140,7 +140,7 @@ function _kalman_paths(rng, r::GPResidual, post, g)
     at = searchsortedfirst.(Ref(s), g)
     d = _error_variance(w)
     F = Matrix{Float64}(undef, length(post), length(g))
-    for (k, (θ, ϵ, l)) in enumerate(zip(vec(post.draws), vec(post.ϵ), vec(post.l)))
+    for (k, (θ, ϵ, l)) in enumerate(zip(vec(post.wave_params), vec(_ϵ(post)), vec(_l(post))))
         F[k, :] = _kalman_path(rng, r.kernel, s, obs, _residuals(w, θ), d, ϵ, l)[at]
     end
     return F

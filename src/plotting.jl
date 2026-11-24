@@ -55,7 +55,7 @@ end
 
 # The rates of each draw at times `t`: the four-phase wave, plus the residual conditioned on the wave's data.
 function _rates(post, t, residual)
-    R = [growth_rate(θ, s) for θ in vec(post.draws), s in t]
+    R = [growth_rate(θ, s) for θ in vec(post.wave_params), s in t]
     residual || return R
     return R .+ _residual_paths(Random.default_rng(), post.model.residual, post, t)
 end
@@ -128,7 +128,7 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
 # the Forecast after it, sharing the point at the split. Behind them, the data: the wave's growth rates or
 # its log incidence.
 @recipe function f(fc::WaveForecast; target = :incidence, sig = [0.5, 0.9])
-    X = fc[target]
+    X = getproperty(fc, target)
     data = _forecast_data(fc, target, sig)
     if !isnothing(data)
         @series begin

@@ -5,13 +5,20 @@
 
 The result of [`predict`](@ref): draws of a wave (and, for a forecast, the waves after it) at horizons `h`
 from the wave's end (its last observation, or `T` for a past wave), which are the times `t` on the wave
-clock, starting from the `anchor`.
-Index it by name for a matrix of draws × horizons: `fc[:growth_rate]`, `fc[:logincidence]` or
-`fc[:incidence]`, and use `quantile(fc, name, p)` and [`incidence_peak`](@ref)`(fc)` to summarise it.
+clock, starting from the `anchor`. `mean`, `median` and `quantile` summarise its trajectories over the
+draws at each time.
 
-Public fields: `posterior`, the [`WavePosterior`](@ref) forecast from; `wave`, its wave with the log
-incidence the forecast started from; `h` and `t`; `anchor`, the time on the wave clock where the forecast
-starts; `nextwaves`, the waves drawn after the current one for each draw, as `(start, θ)` on the wave clock.
+Public fields and properties:
+
+- `growth_rate`, `logincidence`, `incidence`: the trajectories, draws × times (`incidence` is computed from
+  `logincidence` when accessed);
+- `incidence_peak`: draws of the `time` (on the wave clock) and `value` of the incidence peak of the wave.
+  A draw peaks at the highest point of its trajectory after the start (at its growth rate's zero crossing,
+  without the residual); otherwise, or if the highest observed log incidence of the wave is higher, the
+  peak is the observed one (`NaN` if the wave has no log incidence);
+- `posterior`, the [`WavePosterior`](@ref) predicted from; `wave`, its wave with the log incidence the
+  prediction started from; `h` and `t`; `anchor`, the time on the wave clock where it starts; `nextwaves`,
+  the waves drawn after the current one for each draw, as `(start, θ)` on the wave clock.
 """
 struct WaveForecast{P <: WavePosterior, W <: AbstractWave}
     posterior::P
@@ -22,31 +29,40 @@ struct WaveForecast{P <: WavePosterior, W <: AbstractWave}
     nextwaves::Vector{Vector{Tuple{Float64, WaveParams{Float64}}}}
     growth_rate::Matrix{Float64}
     logincidence::Matrix{Float64}
-    peaks::Vector{Tuple{Float64, Float64}}
-    observed::Union{Nothing, @NamedTuple{time::Float64, logincidence::Float64}}
+    draw_peaks::Vector{Tuple{Float64, Float64}}   # each draw's own peak (time, log incidence)
 end
 
-Base.keys(::WaveForecast) = (:growth_rate, :logincidence, :incidence)
-
-function Base.getindex(fc::WaveForecast, name::Symbol)
-    name === :growth_rate && return copy(fc.growth_rate)
-    name === :logincidence && return copy(fc.logincidence)
-    name === :incidence && return exp.(fc.logincidence)
-    throw(ArgumentError("unknown quantity :$name; use :growth_rate, :logincidence or :incidence."))
+function Base.getproperty(fc::WaveForecast, name::Symbol)
+    name === :incidence && return exp.(getfield(fc, :logincidence))
+    name === :incidence_peak && return _incidence_peak(fc)
+    return getfield(fc, name)
 end
+
+Base.propertynames(::WaveForecast, private::Bool = false) =
+    (Base.front(fieldnames(WaveForecast))..., :incidence, :incidence_peak, (private ? (:draw_peaks,) : ())...)
 
 """
-    quantile(fc::WaveForecast, name::Symbol, p)
+    mean(fc::WaveForecast)
+    median(fc::WaveForecast)
+    quantile(fc::WaveForecast, p)
 
-Return the quantile `p` of the forecast `name` (`:growth_rate`, `:logincidence` or `:incidence`) at each
-horizon, or a matrix of horizons × levels for several levels `p`.
+Return a `NamedTuple` of the mean, median or quantile `p` over the draws of `growth_rate`,
+`logincidence` and `incidence` at each time `fc.t`; several levels `p` give a times × levels matrix for
+each. Each is summarised from its own draws, so the mean incidence is not `exp` of the mean log incidence.
 """
-function Statistics.quantile(fc::WaveForecast, name::Symbol, p::Real)
-    return [quantile(x, p) for x in eachcol(fc[name])]
+Statistics.mean(fc::WaveForecast) = _summarise_draws(x -> mean(x), fc)
+Statistics.median(fc::WaveForecast) = _summarise_draws(x -> median(x), fc)
+Statistics.quantile(fc::WaveForecast, p::Real) = _summarise_draws(x -> quantile(x, p), fc)
+function Statistics.quantile(fc::WaveForecast, p)
+    return _summarise_draws(fc; matrix = true) do x
+        [quantile(x, q) for q in p]
+    end
 end
-function Statistics.quantile(fc::WaveForecast, name::Symbol, p)
-    x = fc[name]
-    return [quantile(view(x, :, j), q) for j in axes(x, 2), q in p]
+
+function _summarise_draws(f, fc; matrix = false)
+    over(X) = matrix ? permutedims(reduce(hcat, [f(c) for c in eachcol(X)])) : [f(c) for c in eachcol(X)]
+    return (growth_rate = over(fc.growth_rate), logincidence = over(fc.logincidence),
+        incidence = over(fc.incidence))
 end
 
 """
@@ -138,7 +154,7 @@ function _forecast(post, t, ta, w = post.wave; h = t .- _tend(w), nextwave, resi
     logx = similar(rate)
     peaks = Vector{Tuple{Float64, Float64}}(undef, D)
     nextwaves = Vector{Vector{Tuple{Float64, WaveParams{Float64}}}}(undef, D)
-    for (d, θ) in enumerate(vec(post.draws))
+    for (d, θ) in enumerate(vec(post.wave_params))
         offset = μ + σ * randn(rng) - logincidence(θ, ta)
         ν = nextwaves[d] = _following(rng, next, duration(θ), maximum(t))
         if isnothing(F)
@@ -155,7 +171,7 @@ function _forecast(post, t, ta, w = post.wave; h = t .- _tend(w), nextwave, resi
             peaks[d] = _trajectory_peak(θ, g, r, lx)
         end
     end
-    return WaveForecast(post, w, h, t, ta, nextwaves, rate, logx, peaks, _observed(x, w))
+    return WaveForecast(post, w, h, t, ta, nextwaves, rate, logx, peaks)
 end
 
 _mean_rate(θ, ν, s) = growth_rate(θ, s) + sum(((a, η),) -> growth_rate(η, s - a), ν; init = 0.0)
@@ -167,7 +183,7 @@ end
 # integrate it, the step of the observations for white noise and finer for a short lengthscale.
 _step(w) = length(w.t) > 1 ? median(diff(w.t)) : 1.0
 _grid(::WhiteResidual, post, ta, t) = _gridded(_step(post.wave), ta, t)
-_grid(::GPResidual, post, ta, t) = _gridded(min(_step(post.wave), quantile(vec(post.l), 0.05) / 4), ta, t)
+_grid(::GPResidual, post, ta, t) = _gridded(min(_step(post.wave), quantile(vec(_l(post)), 0.05) / 4), ta, t)
 function _gridded(δ, ta, t)
     tmax = maximum(t)
     return sort!(unique!([collect(range(ta, tmax; length = ceil(Int, (tmax - ta) / δ) + 1)); t]))
@@ -201,8 +217,10 @@ function _at(x::AbstractVector, w, ta)
     return x[i] + (x[i + 1] - x[i]) * (ta - w.t[i]) / (w.t[i + 1] - w.t[i])
 end
 
-_observed(::Real, _) = nothing
-function _observed(x::AbstractVector, w)
+# The highest observed log incidence of the wave, or `nothing` without one.
+function _observed_peak(w)
+    x = w.logincidence_mean
+    isnothing(x) && return nothing
     k = argmax(x)
     return (time = w.t[k], logincidence = x[k])
 end
@@ -250,19 +268,11 @@ function _draw_times(rng, ::InflectionTimes, p)
     throw(ArgumentError("the prior on the inflection times rarely orders them; check its marginals."))
 end
 
-"""
-    incidence_peak(fc::WaveForecast)
-
-Return draws of the `time` (on the wave clock) and `value` of the incidence peak of the current wave.
-A draw peaks at the highest point of its trajectory after the start of the forecast (at its rate's
-zero crossing, without the residual); otherwise, or if the observed peak is higher, the
-peak is the highest observed log incidence of the wave.
-"""
-function incidence_peak(fc::WaveForecast)
-    obs = fc.observed
-    n = length(fc.peaks)
+function _incidence_peak(fc)
+    obs = _observed_peak(fc.wave)
+    n = length(fc.draw_peaks)
     time, value = fill(NaN, n), fill(NaN, n)
-    for (d, (tz, lz)) in enumerate(fc.peaks)
+    for (d, (tz, lz)) in enumerate(fc.draw_peaks)
         if !isnothing(obs) && obs.logincidence ≥ lz
             time[d], value[d] = obs.time, exp(obs.logincidence)
         elseif !isnan(tz)
@@ -275,6 +285,10 @@ end
 function Base.show(io::IO, ::MIME"text/plain", fc::WaveForecast)
     println(io, "WaveForecast of ", fc.posterior.wave)
     print(io, "  ", size(fc.growth_rate, 1), " draws at ", length(fc.h), " horizons ", first(fc.h), "…",
-        last(fc.h), "; next waves per draw ", minimum(length, fc.nextwaves), "…",
+        last(fc.h))
+    any(!isempty, fc.nextwaves) && print(io, "; next waves per draw ", minimum(length, fc.nextwaves), "…",
         maximum(length, fc.nextwaves))
+    println(io)
+    println(io, "  trajectories (draws × times): growth_rate, logincidence, incidence; also incidence_peak")
+    print(io, "  fields: posterior, wave, h, t, anchor, nextwaves")
 end

@@ -35,9 +35,10 @@ function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rn
     weights = m.shape isa DiscreteShape ? mean(softmax(r.lw) for r in R) : nothing
     retcode, divergences = _convergence(m, R, chain)
     stats = (; divergences, ndraws = m.ndraws, nchains = m.nchains)
-    l = _sampled_l(m.residual) ? map(r -> r.l, R) :
-        m.residual isa GPResidual ? fill(m.residual.l, size(R)) : nothing
-    return WavePosterior(m, w, retcode, stats, chain, draws, map(r -> r.ϵ, R), l, weights)
+    residual_params = _sampled_l(m.residual) ? map(r -> (ϵ = r.ϵ, l = r.l), R) :
+                      m.residual isa GPResidual ? map(r -> (ϵ = r.ϵ, l = m.residual.l), R) :
+                      map(r -> (ϵ = r.ϵ,), R)
+    return WavePosterior(m, w, retcode, stats, chain, draws, residual_params, weights)
 end
 
 # Start a chain at the most probable of `k` prior draws. Turing's default, uniform(-2, 2) in the

@@ -77,7 +77,7 @@ end
     for r in (GPResidual(; l = 5.0), WhiteResidual())
         model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
         post = WavePosterior(model, w, :Success, (divergences = 0, ndraws = n, nchains = 1), nothing,
-            fill(θtrue, n, 1), fill(0.004, n, 1), r isa GPResidual ? fill(r.l, n, 1) : nothing, nothing)
+            fill(θtrue, n, 1), fill(r isa GPResidual ? (ϵ = 0.004, l = r.l) : (ϵ = 0.004,), n, 1), nothing)
         F = EpiRates._residual_paths(Xoshiro(85), r, post, [t; 120.0])
         @test vec(mean(F[:, 1:(end - 1)]; dims = 1)) ≈ bump rtol = 0.01
         @test abs(mean(F[:, end])) < 4 * 0.004 / sqrt(n)
@@ -96,26 +96,26 @@ end
         wave = CurrentWave(w.growth_rate_mean[1:31], t; growth_rate_std = w.growth_rate_std[1:31])
         curr = fit(model, wave; rng = Xoshiro(87))
         fc = predict_from(curr, -7:40; logincidence_mean = logx, nextwave = nothing, rng = Xoshiro(88))
-        @test all(≈(logx[end - 7]), fc[:logincidence][:, 1])
-        lx, rt = fc[:logincidence], fc[:growth_rate]
+        @test all(≈(logx[end - 7]), fc.logincidence[:, 1])
+        lx, rt = fc.logincidence, fc.growth_rate
 
         # The wave is integrated exactly and the residual by the trapezoid rule (on these daily times).
-        θs = vec(curr.draws)
+        θs = vec(curr.wave_params)
         f = rt .- [growth_rate(θ, s) for θ in θs, s in fc.t]
         Δwave = diff([logincidence(θ, s) for θ in θs, s in fc.t]; dims = 2)
         @test all(isapprox.(diff(lx; dims = 2) .- Δwave, (f[:, 1:(end - 1)] .+ f[:, 2:end]) ./ 2;
             atol = 1e-10))
         @test std(f[:, end]) > 0.5 * median(vec(curr[:ϵ]))   # far from the data: the residual's spread
 
-        pk = incidence_peak(fc)
-        inside = .!isnan.(pk.time) .& (pk.time .< last(fc.t)) .& (pk.time .!= fc.observed.time)
+        pk = fc.incidence_peak
+        inside = .!isnan.(pk.time) .& (pk.time .< last(fc.t)) .& (pk.time .!= EpiRates._observed_peak(fc.wave).time)
         @test count(inside) > 300
         highest(d) = (span = fc.t .≤ duration(θs[d]); fc.t[span][argmax(lx[d, span])])
         @test all(d -> abs(pk.time[d] - highest(d)) ≤ 1, findall(inside))   # within each draw's wave
 
         mean_only = predict_from(curr, -7:40; logincidence_mean = logx, nextwave = nothing,
             residual = false)
-        @test mean_only[:growth_rate] ≈ [growth_rate(θ, s) for θ in θs, s in fc.t]
+        @test mean_only.growth_rate ≈ [growth_rate(θ, s) for θ in θs, s in fc.t]
 
         series = recipe(Dict{Symbol, Any}(), curr)
         @test count(x -> get(x.plotattributes, :label, "") == "Estimate", series) == 1
@@ -144,7 +144,7 @@ end
     paths = map((GPResidual(; l = 6.0), GPResidual())) do r
         model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
         post = WavePosterior(model, w, :Success, (divergences = 0, ndraws = n, nchains = 1), nothing,
-            fill(θtrue, n, 1), fill(0.004, n, 1), fill(6.0, n, 1), nothing)
+            fill(θtrue, n, 1), fill((ϵ = 0.004, l = 6.0), n, 1), nothing)
         EpiRates._residual_paths(Xoshiro(90), r, post, g)
     end
     @test vec(mean(paths[1]; dims = 1)) ≈ vec(mean(paths[2]; dims = 1)) atol = 3e-4
@@ -170,7 +170,7 @@ end
     @test length(unique(curr[:l])) > 100 && all(isfinite, curr[:l])
     logx = log(100) .+ logincidence.(θtrue, t)
     fc = predict_from(curr, -7:30; logincidence_mean = logx, nextwave = nothing, rng = Xoshiro(95))
-    @test all(≈(logx[end - 7]), fc[:logincidence][:, 1]) && all(isfinite, fc[:incidence])
+    @test all(≈(logx[end - 7]), fc.logincidence[:, 1]) && all(isfinite, fc.incidence)
     @test count(x -> get(x.plotattributes, :label, "") == "Forecast",
         recipe(Dict{Symbol, Any}(), curr)) == 1
 end

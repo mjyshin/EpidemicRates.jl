@@ -1,6 +1,6 @@
 using RecipesBase: RecipesBase
 using Random: Xoshiro
-using Statistics: quantile, std
+using Statistics: mean, median, quantile, std
 
 # Forecast `post` from the log incidence `logincidence_mean`, a number filling the wave.
 function predict_from(post, h; logincidence_mean, kwargs...)
@@ -29,37 +29,37 @@ end
 
     @test length(EpiRates._with_wave(prior, curr).waves.draws) == 4
     fc = predict_from(curr, h; logincidence_mean = logx, rng = Xoshiro(64))
-    @test size(fc[:growth_rate]) == (600, 91) && fc.t == 30 .+ h && keys(fc) == (:growth_rate, :logincidence, :incidence)
-    @test fc[:incidence] ≈ exp.(fc[:logincidence])
+    @test size(fc.growth_rate) == (600, 91) && fc.t == 30 .+ h && issubset((:growth_rate, :logincidence, :incidence, :incidence_peak), propertynames(fc))
+    @test fc.incidence ≈ exp.(fc.logincidence)
     @test all(w -> !isempty(w) && first(first(w)) > 30, fc.nextwaves)
-    q = quantile(fc, :incidence, (0.05, 0.5, 0.95))
+    q = quantile(fc, (0.05, 0.5, 0.95)).incidence
     @test size(q) == (91, 3) && all(q[:, 1] .≤ q[:, 2] .≤ q[:, 3])
-    @test quantile(fc, :growth_rate, 0.5) == quantile(fc, :growth_rate, (0.5,))[:, 1]
+    @test quantile(fc, 0.5).growth_rate == quantile(fc, (0.5,)).growth_rate[:, 1]
     truth = log(100) .+ logincidence.(θtrue, fc.t[fc.t .≤ 65])
-    lo, hi = quantile(fc, :logincidence, 0.025), quantile(fc, :logincidence, 0.975)
+    lo, hi = quantile(fc, 0.025).logincidence, quantile(fc, 0.975).logincidence
     @test all(lo[fc.t .≤ 65] .≤ truth .≤ hi[fc.t .≤ 65])
 
     exact = predict_from(curr, h; logincidence_mean = logx, logincidence_std = 0, nextwave = nothing,
         residual = false)
-    @test all(≈(logx[end]), exact[:logincidence][:, 1])
-    for (d, θ) in enumerate(vec(curr.draws))
+    @test all(≈(logx[end]), exact.logincidence[:, 1])
+    for (d, θ) in enumerate(vec(curr.wave_params))
         after = fc.t .> duration(θ)
-        @test all(iszero, exact[:growth_rate][d, after])
-        @test allequal(exact[:logincidence][d, after])
+        @test all(iszero, exact.growth_rate[d, after])
+        @test allequal(exact.logincidence[d, after])
     end
 
     ν = WaveParams(θtrue; A_peak = 0.03)
     fixed = predict_from(curr, h; logincidence_mean = logx[end], nextwave = ν, residual = false)
     d = 1
-    θ = vec(curr.draws)[d]
+    θ = vec(curr.wave_params)[d]
     j = findfirst(>(duration(θ)), fixed.t)
-    @test fixed[:growth_rate][d, j] ≈ growth_rate(ν, fixed.t[j] - duration(θ))
+    @test fixed.growth_rate[d, j] ≈ growth_rate(ν, fixed.t[j] - duration(θ))
     @test all(w -> all(((_, x),) -> x == ν, w), fixed.nextwaves)
     @test sprint(show, MIME"text/plain"(), fc) isa String
 
-    pk = incidence_peak(fc)
+    pk = fc.incidence_peak
     @test length(pk.time) == 600 && covers(pk.time, 39)
-    @test all(isnan, incidence_peak(fixed).time[vec(curr[:T_zero]) .≤ 30])
+    @test all(isnan, fixed.incidence_peak.time[vec(curr[:T_zero]) .≤ 30])
 
     @test_throws ArgumentError predict(curr, h)                       # no log incidence on the wave
     @test_throws DimensionMismatch predict(curr, h; logincidence_mean = logx[(end - 4):end])
@@ -86,17 +86,17 @@ end
     curr = fit(model, CurrentWave(r, t); rng = Xoshiro(74))
     logx = log(100) .+ logincidence.(θtrue, t)
     fc = predict_from(curr, -7:20; logincidence_mean = logx, nextwave = nothing, residual = false)
-    @test fc.anchor == 23 && fc.t == 23:50 && all(≈(logx[end - 7]), fc[:logincidence][:, 1])
-    @test fc[:logincidence][:, 8] ≈ logx[end - 7] .+ logincidence.(vec(curr.draws), 30) .-
-                                     logincidence.(vec(curr.draws), 23)
+    @test fc.anchor == 23 && fc.t == 23:50 && all(≈(logx[end - 7]), fc.logincidence[:, 1])
+    @test fc.logincidence[:, 8] ≈ logx[end - 7] .+ logincidence.(vec(curr.wave_params), 30) .-
+                                     logincidence.(vec(curr.wave_params), 23)
     later = predict_from(curr, 3:20; logincidence_mean = logx, nextwave = nothing, residual = false)
-    @test later.anchor == 30 && all(≈(logx[end]), later[:logincidence][:, 1] .-
-                                               (logincidence.(vec(curr.draws), 33) .-
-                                                logincidence.(vec(curr.draws), 30)))
+    @test later.anchor == 30 && all(≈(logx[end]), later.logincidence[:, 1] .-
+                                               (logincidence.(vec(curr.wave_params), 33) .-
+                                                logincidence.(vec(curr.wave_params), 30)))
     shifted = predict_from(curr, -7.5:1; logincidence_mean = logx, nextwave = nothing, residual = false)
-    @test all(≈((logx[end - 8] + logx[end - 7]) / 2), shifted[:logincidence][:, 1])
+    @test all(≈((logx[end - 8] + logx[end - 7]) / 2), shifted.logincidence[:, 1])
     scalar = predict_from(curr, -7:1; logincidence_mean = 5.0, nextwave = nothing, residual = false)
-    @test all(≈(5.0), scalar[:logincidence][:, 1])
+    @test all(≈(5.0), scalar.logincidence[:, 1])
 end
 
 @testset "the peak after the rate's zero crossing is the observed one" begin
@@ -104,7 +104,7 @@ end
     model = WaveModel(; ndraws = 200, nchains = 2, prior = DefaultPrior(; duration = 65))
     curr = fit(model, CurrentWave(r, t); rng = Xoshiro(67))
     logx = logincidence.(θtrue, t)
-    pk = incidence_peak(predict_from(curr, 0:10; logincidence_mean = logx, nextwave = nothing, residual = false))
+    pk = predict_from(curr, 0:10; logincidence_mean = logx, nextwave = nothing, residual = false).incidence_peak
     k = argmax(logx)
     passed = vec(curr[:T_zero]) .≤ 50
     @test count(passed) > 300
@@ -196,12 +196,12 @@ end
     post = fit(model, PastWave(w; logincidence_mean = x, logincidence_std = 0.05); rng = Xoshiro(75))
     hind = predict(post; rng = Xoshiro(76))
     @test hind.t == w.t && hind.anchor == first(w.t) && hind.h == w.t .- w.T && all(isempty, hind.nextwaves)
-    @test size(hind[:incidence]) == (400, length(w))
-    @test std(hind[:logincidence][:, 1]) ≈ 0.05 rtol = 0.2
+    @test size(hind.incidence) == (400, length(w))
+    @test std(hind.logincidence[:, 1]) ≈ 0.05 rtol = 0.2
     exact = predict(post; logincidence_std = 0, residual = false)
-    θs = vec(post.draws)
-    @test exact[:logincidence] ≈ x[1] .+ [logincidence(θ, s) - logincidence(θ, first(w.t)) for θ in θs, s in w.t]
-    pk = incidence_peak(exact)
+    θs = vec(post.wave_params)
+    @test exact.logincidence ≈ x[1] .+ [logincidence(θ, s) - logincidence(θ, first(w.t)) for θ in θs, s in w.t]
+    pk = exact.incidence_peak
     @test all(!isnan, pk.time) && all(pk.time .≤ w.T)
     series = recipe(Dict{Symbol, Any}(), hind)
     @test labels(series) == ["", "", "Data", "", "", "Estimate"]       # no forecast past a past wave's end
@@ -219,4 +219,39 @@ end
     whole = predict(curr; logincidence_mean = [zeros(5); logx], residual = false)
     @test whole.t == t && whole.wave.logincidence_mean == logx
     @test labels(recipe(Dict{Symbol, Any}(), whole)) == ["Data", "", "", "Estimate"]
+end
+
+@testset "fields, properties and summaries" begin
+    model = WaveModel(; ndraws = 100, nchains = 2, residual = GPResidual(; l = 5.0))
+    post = fit(model, past3[1]; rng = Xoshiro(77))
+    @test propertynames(post) == (:model, :wave, :retcode, :stats, :chain, :wave_params, :residual_params)
+    @test post.wave_params isa Matrix{<:WaveParams} && size(post.residual_params) == size(post)
+    @test post[:ϵ] == map(p -> p.ϵ, post.residual_params) && all(==(5.0), post[:l])
+    @test !hasproperty(post, :ϵ) && !hasproperty(post, :draws)
+    @test post[:T_zero] == map(θ -> inflections(θ).T_zero, post.wave_params)
+    q = quantile(post, (0.1, 0.9))
+    @test keys(q) == keys(post) && q.T_zero == quantile(vec(post[:T_zero]), [0.1, 0.9])
+    @test quantile(post, 0.5) == median(post)
+    text = sprint(show, MIME"text/plain"(), post)
+    @test all(k -> occursin(string(":", k), text), keys(post)) && occursin("residual_params", text)
+    @test_throws ArgumentError post[:incidence]
+
+    t, r = synthetic(θtrue, 30; rng = Xoshiro(78))
+    logx = log(100) .+ logincidence.(θtrue, t)
+    curr = fit(WaveModel(; ndraws = 100, nchains = 2, prior = DefaultPrior(; duration = 65)),
+        CurrentWave(r, t; logincidence_mean = logx); rng = Xoshiro(79))
+    fc = predict(curr, 0:20; nextwave = nothing)
+    @test propertynames(fc) == (:posterior, :wave, :h, :t, :anchor, :nextwaves, :growth_rate, :logincidence,
+        :incidence, :incidence_peak)
+    @test :draw_peaks in propertynames(fc, true)
+    @test fc.incidence == exp.(fc.logincidence) && length(fc.incidence_peak.time) == 200
+    m, md = mean(fc), median(fc)
+    @test keys(md) == (:growth_rate, :logincidence, :incidence) && length(md.incidence) == length(fc.t)
+    @test isapprox(md.incidence, exp.(md.logincidence); rtol = 1e-3)     # up to interpolation between draws
+    @test m.incidence ≈ vec(mean(fc.incidence; dims = 1))
+    @test isapprox(quantile(fc, (0.05, 0.95)).incidence, exp.(quantile(fc, (0.05, 0.95)).logincidence); rtol = 1e-3)
+    @test size(quantile(fc, (0.05, 0.5, 0.95)).growth_rate) == (length(fc.t), 3)
+    @test quantile(fc, 0.5).growth_rate == md.growth_rate
+    @test_throws MethodError fc[:incidence]
+    @test occursin("incidence_peak", sprint(show, MIME"text/plain"(), fc))
 end

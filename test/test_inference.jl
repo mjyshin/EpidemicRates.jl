@@ -156,8 +156,8 @@ end
     @test mean(post).A_peak ≈ mean(post[:A_peak])
 
     d = rand(Xoshiro(1), post)
-    @test d isa eltype(post) && any(i -> post.draws[i].A_peak == d.A_peak && post.ϵ[i] == d.ϵ,
-        eachindex(post.draws))
+    @test d isa eltype(post) && any(i -> post.wave_params[i].A_peak == d.A_peak && post.residual_params[i].ϵ == d.ϵ,
+        eachindex(post.wave_params))
     @test length(rand(Xoshiro(2), post, 5)) == 5 && eltype(rand(post, 3)) == eltype(post)
 
     rh, es = rhat(post), ess(post)

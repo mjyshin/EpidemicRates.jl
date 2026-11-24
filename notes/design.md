@@ -442,6 +442,18 @@ without horizons gives the whole wave, past or current, at its own times from it
 wave's override must be its own slice (`x[post.wave.i]`): only the current wave ends at the analysis date, so only
 it clips a longer vector from the end.
 
+### 8.6d Access by field, property or name (2026-11-24)
+
+The rule: a name that is part of what an object is, for any model, is a field or property (`.`); a name the
+model decides is indexed (`[:name]`), as in MCMCChains, whose names come from the user's model. So a
+posterior's quantities, which depend on the model (a GP adds `l`; extensions would add more), are `post[:T_zero]`,
+listed by `keys(post)` and by the printout's summary table; its fields are `model`, `wave`, `retcode`, `stats`,
+`chain`, `wave_params` (the `WaveParams` of each draw, to broadcast model functions over) and `residual_params`
+(`(; ϵ)` or `(; ϵ, l)` per draw). A forecast is always of `growth_rate`, `logincidence` and `incidence`, so these
+are properties; `incidence` and `incidence_peak` are computed on access, so only what cannot be rebuilt is stored.
+`mean`, `median` and `quantile` summarise either object into a NamedTuple by name. Rejected: `post.A_peak`
+(names depend on the model), `growthrate`-style squashing, vectorised model functions (broadcast instead).
+
 ### 8.7 Open issues (2026-11-23)
 
 - **`Areas` with `GPResidual` traps chains.** Over 5 seeds × 4 chains on a synthetic wave: InflectionTimes + Areas
