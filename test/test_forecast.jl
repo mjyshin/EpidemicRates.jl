@@ -126,9 +126,10 @@ RecipesBase.is_key_supported(::Symbol) = true
 
 # The series of a recipe, with nested recipes (the data, a forecast's default quantity) expanded as Plots would.
 function recipe(d, x...)
-    nested(s) = !isempty(s.args) && (first(s.args) isa EpiRates._DataPlot || first(s.args) isa WaveForecast)
+    nested(s) = !isempty(s.args) &&
+                first(s.args) isa Union{EpiRates._DataPlot, EpiRates._Trajectories, WaveForecast}
     expand(s) = nested(s) ? recipe(copy(s.plotattributes), s.args...) : [s]
-    return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x...)))
+    return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x...)); init = Any[])
 end
 
 @testset "plot recipes" begin
@@ -255,4 +256,37 @@ end
     @test quantile(fc, 0.5).growth_rate == md.growth_rate
     @test_throws MethodError fc[:incidence]
     @test occursin("incidence_peak", sprint(show, MIME"text/plain"(), fc))
+end
+
+@testset "samples and toggles" begin
+    labels(series) = [get(x.plotattributes, :label, nothing) for x in series]
+    t, r = synthetic(θtrue, 30; rng = Xoshiro(80))
+    logx = log(100) .+ logincidence.(θtrue, t)
+    curr = fit(WaveModel(; ndraws = 100, nchains = 2, prior = DefaultPrior(; duration = 65)),
+        CurrentWave(r, t; logincidence_mean = logx, logincidence_std = 0.05); rng = Xoshiro(81))
+    fc = predict(curr, -7:20; nextwave = nothing)
+
+    # samp draws thin lines behind the bands, spread over the draws, with opacity 1/√samp.
+    series = recipe(Dict{Symbol, Any}(:samp => 16), fc)
+    @test labels(series) == ["", "", "Data", "", "", "", "Estimate", "", "", "", "Forecast"]
+    lines = series[4]
+    @test lines.plotattributes[:linealpha] == 1 / 4 && lines.plotattributes[:linewidth] == 0.5
+    x, y = lines.args
+    @test count(isnan, x) == 16 && length(x) == 16 * (8 + 1)
+    @test y[1:8] == fc.incidence[1, 1:8] && y[(end - 8):(end - 1)] == fc.incidence[end, 1:8]
+    @test length(recipe(Dict{Symbol, Any}(:samp => true), fc)[4].args[1]) == 200 * 9
+    @test_throws ArgumentError recipe(Dict{Symbol, Any}(:samp => 201), fc)
+
+    # sig: () the median alone, false neither (the samples then carry the label), a number one band.
+    @test labels(recipe(Dict{Symbol, Any}(:sig => ()), fc)) == ["Data", "Estimate", "Forecast"]
+    @test labels(recipe(Dict{Symbol, Any}(:sig => false, :samp => 4), fc)) == ["Data", "Estimate", "Forecast"]
+    @test labels(recipe(Dict{Symbol, Any}(:sig => false), fc)) == ["Data"]
+    one = recipe(Dict{Symbol, Any}(:sig => 0.9), fc)
+    @test labels(one) == ["", "Data", "", "Estimate", "", "Forecast"] && one[3].plotattributes[:fillalpha] == 1 / 2
+    @test labels(recipe(Dict{Symbol, Any}(:sig => true), fc)) == labels(recipe(Dict{Symbol, Any}(), fc))
+    @test_throws DomainError recipe(Dict{Symbol, Any}(:sig => [0.5, 1.2]), fc)
+
+    # The same for a posterior's growth rate.
+    @test labels(recipe(Dict{Symbol, Any}(:samp => 10, :sig => ()), curr)) ==
+          ["Data", "", "Estimate", "", "Forecast"]              # no growth-rate error, so no data bands
 end

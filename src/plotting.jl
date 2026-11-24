@@ -1,33 +1,51 @@
 ## Plotting ##
 
 # Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate in colour 1 and the Forecast in
-# colour 3 (colour 2 is left for held-out data). Bands are central posterior intervals at the
-# levels `sig`, as in TimeSeriesDecompositions, each with opacity 1/(number of levels + 1) so that they stack.
+# colour 3 (colour 2 is left for held-out data). As in DelayDynamics, `sig` gives the levels of the central
+# intervals drawn as bands around the median (`true` the default levels, `()` the median only, `false`
+# neither), each with opacity 1/(number of levels + 1) so that they stack, and `samp` the number of draws
+# drawn as thin lines (`true` all, `false` none), with opacity 1/√samp.
 
-_alpha(sig) = 1 / (length(unique(sig)) + 1)
+const _SIG = [0.5, 0.9]
 
-# Data as dots over the central intervals of its error at the levels `sig`, in light grey, mapped by the
+# The interval levels of `sig`, widest first; `nothing` for no median and no bands.
+_levels(sig::Bool) = sig ? _levels(_SIG) : nothing
+function _levels(sig)
+    levels = sort(unique(Float64[x for x in sig]); rev = true)
+    all(0 .< levels .< 1) || throw(DomainError(sig, "sig levels must lie in (0, 1)."))
+    return levels
+end
+
+_alpha(levels) = 1 / (length(levels) + 1)
+
+function _nsamples(samp, n)
+    samp isa Bool && return samp ? n : 0
+    0 ≤ samp ≤ n || throw(ArgumentError("samp = $samp is outside 0:$n, the number of draws."))
+    return Int(samp)
+end
+
+# Data as dots over the central intervals of its error at the levels, in light grey, mapped by the
 # monotone `f` (`exp` for the incidence, so that the intervals stay exact).
 struct _DataPlot{F}
     t::Vector{Float64}
     mean::Vector{Float64}
     std::Vector{Float64}
     f::F
-    sig::Vector{Float64}
+    levels::Vector{Float64}
 end
-_DataPlot(t, mean, std, f, sig) = _DataPlot(collect(Float64, t), collect(Float64, mean),
-    collect(Float64, std), f, collect(Float64, sig))
+_DataPlot(t, mean, std, f, levels) = _DataPlot(collect(Float64, t), collect(Float64, mean),
+    collect(Float64, std), f, isnothing(levels) ? Float64[] : levels)
 
 @recipe function f(d::_DataPlot)
     if any(>(0), d.std)
-        for p in sort(unique(d.sig); rev = true)
+        for p in d.levels
             z = quantile(Normal(), (1 + p) / 2)
             @series begin
                 seriestype := :path
                 label := ""
                 linewidth := 0
                 fillrange := d.f.(d.mean .+ z .* d.std)
-                fillalpha --> _alpha(d.sig)
+                fillalpha --> _alpha(d.levels)
                 seriescolor --> :lightgray
                 d.t, d.f.(d.mean .- z .* d.std)
             end
@@ -43,14 +61,49 @@ _DataPlot(t, mean, std, f, sig) = _DataPlot(collect(Float64, t), collect(Float64
     end
 end
 
-function _bands(X, sig)
-    med = [median(c) for c in eachcol(X)]
-    bands = map(sort(unique(sig); rev = true)) do p
-        lo = [quantile(c, (1 - p) / 2) for c in eachcol(X)]
-        hi = [quantile(c, (1 + p) / 2) for c in eachcol(X)]
-        (lo, hi)
+# Draws × times trajectories `X` at times `t`: `k` of the draws as thin lines (spread evenly over the draws,
+# so over every chain), then the bands at the levels and the median, labelled `name`.
+struct _Trajectories
+    t::Vector{Float64}
+    X::Matrix{Float64}
+    color::Int
+    name::String
+    levels::Union{Nothing, Vector{Float64}}
+    k::Int
+end
+
+@recipe function f(tr::_Trajectories)
+    t, X, k = tr.t, tr.X, tr.k
+    if k > 0
+        rows = unique(round.(Int, range(1, size(X, 1); length = k)))
+        @series begin
+            seriescolor --> tr.color
+            linewidth --> 0.5
+            linealpha --> 1 / sqrt(length(rows))
+            label := isnothing(tr.levels) ? tr.name : ""
+            repeat([t; NaN], length(rows)), vec([permutedims(X[rows, :]); fill(NaN, 1, length(rows))])
+        end
     end
-    return med, bands
+    # No early `return` here: inside a recipe it would drop the series already made.
+    if !isnothing(tr.levels)
+        for p in tr.levels
+            @series begin
+                seriestype := :path
+                label := ""
+                linewidth := 0
+                fillrange := [quantile(c, (1 + p) / 2) for c in eachcol(X)]
+                fillalpha --> _alpha(tr.levels)
+                seriescolor --> tr.color
+                t, [quantile(c, (1 - p) / 2) for c in eachcol(X)]
+            end
+        end
+        @series begin
+            label := tr.name
+            linewidth --> 3
+            seriescolor --> tr.color
+            t, [median(c) for c in eachcol(X)]
+        end
+    end
 end
 
 # The rates of each draw at times `t`: the four-phase wave, plus the residual conditioned on the wave's data.
@@ -74,52 +127,38 @@ end
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
 # end a draw would otherwise contribute a rate of zero. `residual = false` draws the four-phase wave r(t; θ)
 # alone, without the residual f.
-@recipe function f(post::WavePosterior; sig = [0.5, 0.9], npoints = 200,
+@recipe function f(post::WavePosterior; sig = _SIG, samp = false, npoints = 200,
         nextwave = _with_wave(post.model.prior, post), residual = true)
     w = post.wave
+    levels = _levels(sig)
+    k = _nsamples(samp, length(post))
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
     legend --> :topright
     @series begin
-        _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, sig)
+        _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels)
     end
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
-    segments = [(tg, _rates(post, tg, residual), 1, "Estimate")]
+    @series begin
+        _Trajectories(tg, _rates(post, tg, residual), 1, "Estimate", levels, k)
+    end
     if w isa CurrentWave
         h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
         fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
-        push!(segments, (fc.t, fc.growth_rate, 3, "Forecast"))
-    end
-    for (tg, rates, color, name) in segments
-        med, bands = _bands(rates, sig)
-        for (lo, hi) in bands
-            @series begin
-                seriestype := :path
-                label := ""
-                linewidth := 0
-                fillrange := hi
-                fillalpha --> _alpha(sig)
-                seriescolor --> color
-                tg, lo
-            end
-        end
         @series begin
-            label := name
-            linewidth --> 3
-            seriescolor --> color
-            tg, med
+            _Trajectories(fc.t, fc.growth_rate, 3, "Forecast", levels, k)
         end
     end
 end
 
-function _forecast_data(fc, target, sig)
+function _forecast_data(fc, target, levels)
     w = fc.wave
-    target === :growth_rate && return _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, sig)
+    target === :growth_rate && return _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels)
     isnothing(w.logincidence_mean) && return nothing
     f = target === :incidence ? exp : identity
-    return _DataPlot(w.t, w.logincidence_mean, w.logincidence_std, f, sig)
+    return _DataPlot(w.t, w.logincidence_mean, w.logincidence_std, f, levels)
 end
 
 const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", incidence = "Incidence")
@@ -130,41 +169,28 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
 # its log incidence.
 @recipe f(fc::WaveForecast) = (fc, :incidence)
 
-@recipe function f(fc::WaveForecast, target::Symbol; sig = [0.5, 0.9])
+@recipe function f(fc::WaveForecast, target::Symbol; sig = _SIG, samp = false)
     target in keys(_GUIDES) || throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
         :incidence, not :$target."))
     X = getproperty(fc, target)
-    data = _forecast_data(fc, target, sig)
+    levels = _levels(sig)
+    k = _nsamples(samp, size(X, 1))
+    data = _forecast_data(fc, target, levels)
     if !isnothing(data)
         @series begin
             data
         end
     end
-    k = findlast(≤(_tend(fc.wave)), fc.t)
-    segments = isnothing(k) || k == 1 ? [(1:length(fc.t), 3, "Forecast")] :
-               [(1:k, 1, "Estimate"), (k:length(fc.t), 3, "Forecast")]
+    j = findlast(≤(_tend(fc.wave)), fc.t)
+    segments = isnothing(j) || j == 1 ? [(1:length(fc.t), 3, "Forecast")] :
+               [(1:j, 1, "Estimate"), (j:length(fc.t), 3, "Forecast")]
     xguide --> "Time since wave start"
     yguide --> _GUIDES[target]
     legend --> :topright
     for (idx, color, name) in segments
         length(idx) < 2 && continue
-        med, bands = _bands(X[:, idx], sig)
-        for (lo, hi) in bands
-            @series begin
-                seriestype := :path
-                label := ""
-                linewidth := 0
-                fillrange := hi
-                fillalpha --> _alpha(sig)
-                seriescolor --> color
-                fc.t[idx], lo
-            end
-        end
         @series begin
-            label := name
-            linewidth --> 3
-            seriescolor --> color
-            fc.t[idx], med
+            _Trajectories(fc.t[idx], X[:, idx], color, name, levels, k)
         end
     end
 end

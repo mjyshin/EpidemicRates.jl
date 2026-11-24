@@ -276,7 +276,7 @@ plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data with growth_rate_std bands 
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
 # colours: Estimate 1, held-out data 2 (reserved), Forecast 3; medians at linewidth 3; a white residual's forecast
 # is drawn at the data's step, since white noise has no meaning between observations
-plot(fc); plot(fc, :growth_rate)                 # forecast median and bands (RecipesBase)
+plot(fc); plot(fc, :growth_rate; sig = (), samp = 50)   # as DelayDynamics: sig levels/()/false, samp count/true/false                 # forecast median and bands (RecipesBase)
 ```
 
 Exports are the functions and concrete types above. The abstract types `AbstractWavePrior`,
