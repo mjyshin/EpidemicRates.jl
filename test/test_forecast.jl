@@ -1,6 +1,6 @@
 using RecipesBase: RecipesBase
 using Random: Xoshiro
-using Statistics: quantile
+using Statistics: quantile, std
 
 # Forecast `post` from the log incidence `logincidence_mean`, a number filling the wave.
 function predict_from(post, h; logincidence_mean, kwargs...)
@@ -186,4 +186,37 @@ end
     @test series[1].plotattributes[:seriescolor] == :lightgray
     logged = recipe(Dict{Symbol, Any}(:target => :logincidence), fc)
     @test logged[3].args == (t, logx)
+end
+
+@testset "the whole wave without horizons" begin
+    labels(series) = [get(x.plotattributes, :label, nothing) for x in series]
+    model = WaveModel(; ndraws = 200, nchains = 2)
+    w = past3[1]
+    x = log(100) .+ cumsum(w.growth_rate_mean)
+    post = fit(model, PastWave(w; logincidence_mean = x, logincidence_std = 0.05); rng = Xoshiro(75))
+    hind = predict(post; rng = Xoshiro(76))
+    @test hind.t == w.t && hind.anchor == first(w.t) && hind.h == w.t .- w.T && all(isempty, hind.nextwaves)
+    @test size(hind[:incidence]) == (400, length(w))
+    @test std(hind[:logincidence][:, 1]) ≈ 0.05 rtol = 0.2
+    exact = predict(post; logincidence_std = 0, residual = false)
+    θs = vec(post.draws)
+    @test exact[:logincidence] ≈ x[1] .+ [logincidence(θ, s) - logincidence(θ, first(w.t)) for θ in θs, s in w.t]
+    pk = incidence_peak(exact)
+    @test all(!isnan, pk.time) && all(pk.time .≤ w.T)
+    series = recipe(Dict{Symbol, Any}(), hind)
+    @test labels(series) == ["", "", "Data", "", "", "Estimate"]       # no forecast past a past wave's end
+    @test series[3].args == (w.t, exp.(x))
+
+    # A past wave takes its own slice; a long vector is clipped only for the current wave.
+    bare = fit(model, w; rng = Xoshiro(75))
+    @test_throws ArgumentError predict(bare)
+    @test_throws DimensionMismatch predict(bare; logincidence_mean = [zeros(5); x])
+    @test predict(bare; logincidence_mean = x, residual = false).logincidence ≈
+          predict(post; logincidence_std = 0, residual = false).logincidence
+    t, r = synthetic(θtrue, 30; rng = Xoshiro(73))
+    curr = fit(WaveModel(model; prior = DefaultPrior(; duration = 65)), CurrentWave(r, t); rng = Xoshiro(74))
+    logx = log(100) .+ logincidence.(θtrue, t)
+    whole = predict(curr; logincidence_mean = [zeros(5); logx], residual = false)
+    @test whole.t == t && whole.wave.logincidence_mean == logx
+    @test labels(recipe(Dict{Symbol, Any}(), whole)) == ["Data", "", "", "Estimate"]
 end

@@ -3,8 +3,9 @@
 """
     WaveForecast
 
-The result of [`predict`](@ref): forecast draws of the current wave and the waves after it at horizons
-`h` from the last observation, which are the times `t` on the wave clock, starting from the `anchor`.
+The result of [`predict`](@ref): draws of a wave (and, for a forecast, the waves after it) at horizons `h`
+from the wave's end (its last observation, or `T` for a past wave), which are the times `t` on the wave
+clock, starting from the `anchor`.
 Index it by name for a matrix of draws × horizons: `fc[:growth_rate]`, `fc[:logincidence]` or
 `fc[:incidence]`, and use `quantile(fc, name, p)` and [`incidence_peak`](@ref)`(fc)` to summarise it.
 
@@ -12,7 +13,7 @@ Public fields: `posterior`, the [`WavePosterior`](@ref) forecast from; `wave`, i
 incidence the forecast started from; `h` and `t`; `anchor`, the time on the wave clock where the forecast
 starts; `nextwaves`, the waves drawn after the current one for each draw, as `(start, θ)` on the wave clock.
 """
-struct WaveForecast{P <: WavePosterior, W <: CurrentWave}
+struct WaveForecast{P <: WavePosterior, W <: AbstractWave}
     posterior::P
     wave::W
     h::Vector{Float64}
@@ -50,9 +51,12 @@ end
 
 """
     predict(post::WavePosterior, h; logincidence_mean, logincidence_std, nextwave, residual = true, rng)
+    predict(post::WavePosterior; logincidence_mean, logincidence_std, residual = true, rng)
 
 Forecast the current wave of `post` at horizons `h` from its last observation, continuing with the
-waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory.
+waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory. Without
+horizons, return the whole wave at its own times instead, past or current, started at its first
+observation: how the fitted growth rates, integrated, reproduce the incidence.
 
 The forecast starts from the log incidence of the wave: at the earliest horizon if it is negative, and at the last
 observation otherwise. `predict(curr, -7:49)` starts 7 days before the last observation, which lessens the
@@ -61,9 +65,10 @@ pull of the most recent oscillations. Each draw sets the log incidence there to 
 
 - `logincidence_mean`, `logincidence_std`: the estimated log incidence at the wave's times and its
   standard deviation, by default the wave's own (given to [`segment`](@ref) or [`CurrentWave`](@ref)).
-  Give them here to forecast a fit from another estimate without refitting. Vectors are aligned to the
-  end of the wave, at the analysis date: a longer one, such as the whole series, is clipped to the wave,
-  and a shorter or scalar `logincidence_std` covers the last observations, as in `segment`.
+  Give them here to use another estimate without refitting. For the current wave, vectors are aligned
+  to its end, at the analysis date: a longer one, such as the whole series, is clipped to the wave, and a
+  shorter or scalar `logincidence_std` covers the last observations, as in `segment`. A past wave does not
+  end at the analysis date, so it takes its own slice, as `logincidence_mean[post.wave.i]`.
 - `nextwave`: what follows the current wave, wave after wave, as far as the horizons reach: a prior
   ([`AbstractWavePrior`](@ref EpiRates.AbstractWavePrior)), drawn afresh for each draw; a
   [`WaveParams`](@ref), the same for every draw; or `nothing`, a growth rate of zero after the wave. The
@@ -77,28 +82,53 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
         logincidence_mean = post.wave.logincidence_mean, logincidence_std = post.wave.logincidence_std,
         nextwave = _with_wave(post.model.prior, post), residual::Bool = true,
         rng::AbstractRNG = Random.default_rng())
-    isnothing(logincidence_mean) && throw(ArgumentError("no log incidence to start the forecast from; give \
-        logincidence_mean (and logincidence_std) to segment, CurrentWave or predict."))
-    n = length(post.wave)
-    w = CurrentWave(post.wave; logincidence_mean = _clip_end(logincidence_mean, n),
-        logincidence_std = _align_end(_clip_end(logincidence_std, n), n, :logincidence_std))
-    return _forecast(post, h, w; nextwave, residual, rng)
+    w = _with_logincidence(post.wave, logincidence_mean, logincidence_std)
+    isempty(h) && throw(ArgumentError("give at least one horizon."))
+    h = collect(Float64, h)
+    t = w.tlast .+ h
+    all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
+    return _forecast(post, t, w.tlast + min(minimum(h), 0.0), w; h, nextwave, residual, rng)
 end
+
+function StatsAPI.predict(post::WavePosterior; logincidence_mean = post.wave.logincidence_mean,
+        logincidence_std = post.wave.logincidence_std, residual::Bool = true,
+        rng::AbstractRNG = Random.default_rng())
+    w = _with_logincidence(post.wave, logincidence_mean, logincidence_std)
+    return _forecast(post, w.t, first(w.t), w; nextwave = nothing, residual, rng)
+end
+
+# The wave with the log incidence to start from: the current wave's aligned to its end, a past wave's its own.
+function _with_logincidence(w, x, s)
+    isnothing(x) && throw(ArgumentError("no log incidence to start from; give logincidence_mean (and \
+        logincidence_std) to segment, PastWave/CurrentWave or predict."))
+    return _with_logincidence_aligned(w, x, s)
+end
+function _with_logincidence_aligned(w::CurrentWave, x, s)
+    n = length(w)
+    return CurrentWave(w; logincidence_mean = _clip_end(x, n),
+        logincidence_std = _align_end(_clip_end(s, n), n, :logincidence_std))
+end
+function _with_logincidence_aligned(w::PastWave, x, s)
+    for (v, name) in ((x, :logincidence_mean), (s, :logincidence_std))
+        v isa AbstractVector && length(v) != length(w) && throw(DimensionMismatch("$name has \
+            $(length(v)) entries and the wave $(length(w)); give the wave's slice, as $name[post.wave.i]."))
+    end
+    return PastWave(w; logincidence_mean = x, logincidence_std = s)
+end
+
+_tend(w::PastWave) = w.T
+_tend(w::CurrentWave) = w.tlast
 
 # The last `n` entries of a vector longer than the wave, aligned to the analysis date.
 _clip_end(x, _) = x
 _clip_end(x::AbstractVector, n) = length(x) > n ? x[(end - n + 1):end] : x
 
-# A forecast from the log incidence of the wave `w`, or from zero if it has none (as the plots of the growth
-# rate do, which do not depend on it).
-function _forecast(post, h, w = post.wave; nextwave, residual, rng = Random.default_rng())
-    isempty(h) && throw(ArgumentError("give at least one horizon."))
+# Draws at the times `t` from the log incidence of the wave `w` at `ta`, or from zero if it has none (as the
+# plots of the growth rate do, which do not depend on it).
+function _forecast(post, t, ta, w = post.wave; h = t .- _tend(w), nextwave, residual,
+        rng = Random.default_rng())
     x = something(w.logincidence_mean, 0.0)
     s = isnothing(w.logincidence_mean) ? 0.0 : w.logincidence_std
-    h = collect(Float64, h)
-    t = w.tlast .+ h
-    all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
-    ta = w.tlast + min(minimum(h), 0.0)
     μ, σ = _at(x, w, ta), _at(s, w, ta)
     next = _nextwave(nextwave, post)
     g = residual ? _grid(post.model.residual, post, ta, t) : nothing

@@ -89,7 +89,7 @@ end
     if w isa CurrentWave
         h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
-        fc = _forecast(post, h; nextwave, residual)
+        fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
         push!(segments, (fc.t, fc.growth_rate, 3, "Forecast"))
     end
     for (tg, rates, color, name) in segments
@@ -135,7 +135,7 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
             data
         end
     end
-    k = findlast(≤(fc.posterior.wave.tlast), fc.t)
+    k = findlast(≤(_tend(fc.wave)), fc.t)
     segments = isnothing(k) || k == 1 ? [(1:length(fc.t), 3, "Forecast")] :
                [(1:k, 1, "Estimate"), (k:length(fc.t), 3, "Forecast")]
     xguide --> "Time since wave start"

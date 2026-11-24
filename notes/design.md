@@ -436,7 +436,11 @@ replaced, e.g. by 0.5): `inverse` was removed and the incidence is `exp` of the 
 data of the wave, given once to `segment` (or `CurrentWave`), so `predict(curr, h)` needs no data keywords; it
 accepts them to override the wave's without refitting, as SciML's `solve(prob; u0, p)` overrides the problem's,
 and `fc.wave` holds the wave forecast from, which plots draw behind the forecast. A growth-rate-only `predict`
-(no level) was rejected: users want incidence, and `plot(curr)` shows the growth-rate forecast.
+(no level) was rejected: users want incidence, and `plot(curr)` shows the growth-rate forecast. `predict(post)`
+without horizons gives the whole wave, past or current, at its own times from its first observation, as StatsAPI's
+`predict(model)` gives in-sample predictions; posterior plots stay on the growth rate, the fitted quantity. A past
+wave's override must be its own slice (`x[post.wave.i]`): only the current wave ends at the analysis date, so only
+it clips a longer vector from the end.
 
 ### 8.7 Open issues (2026-11-23)
 
