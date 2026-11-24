@@ -8,12 +8,13 @@ The result of [`predict`](@ref): forecast draws of the current wave and the wave
 Index it by name for a matrix of draws × horizons: `fc[:growth_rate]`, `fc[:logincidence]` or
 `fc[:incidence]`, and use `quantile(fc, name, p)` and [`incidence_peak`](@ref)`(fc)` to summarise it.
 
-Public fields: `posterior`, the [`WavePosterior`](@ref) forecast from; `h` and `t`; `anchor`, the time
-on the wave clock where the forecast starts; `nextwaves`, the waves drawn after the current one for each
-draw, as `(start, θ)` on the wave clock.
+Public fields: `posterior`, the [`WavePosterior`](@ref) forecast from; `wave`, its wave with the log
+incidence the forecast started from; `h` and `t`; `anchor`, the time on the wave clock where the forecast
+starts; `nextwaves`, the waves drawn after the current one for each draw, as `(start, θ)` on the wave clock.
 """
-struct WaveForecast{P <: WavePosterior}
+struct WaveForecast{P <: WavePosterior, W <: CurrentWave}
     posterior::P
+    wave::W
     h::Vector{Float64}
     t::Vector{Float64}
     anchor::Float64
@@ -48,17 +49,20 @@ function Statistics.quantile(fc::WaveForecast, name::Symbol, p)
 end
 
 """
-    predict(post::WavePosterior, h; nextwave, residual = true, rng)
+    predict(post::WavePosterior, h; logincidence_mean, logincidence_std, nextwave, residual = true, rng)
 
 Forecast the current wave of `post` at horizons `h` from its last observation, continuing with the
 waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory.
 
-The forecast starts from the log incidence of the wave (`logincidence_mean` and `logincidence_std`, given
-to [`segment`](@ref) or [`CurrentWave`](@ref)): at the earliest horizon if it is negative, and at the last
+The forecast starts from the log incidence of the wave: at the earliest horizon if it is negative, and at the last
 observation otherwise. `predict(curr, -7:49)` starts 7 days before the last observation, which lessens the
 pull of the most recent oscillations. Each draw sets the log incidence there to a draw from
 `Normal(logincidence_mean, logincidence_std)` at that time and integrates its growth rate from it.
 
+- `logincidence_mean`, `logincidence_std`: the estimated log incidence at the wave's times and its
+  standard deviation, by default the wave's own (given to [`segment`](@ref) or [`CurrentWave`](@ref)).
+  Give them here to forecast a fit from another estimate without refitting; a shorter or scalar
+  `logincidence_std` is aligned to the end, as in `segment`.
 - `nextwave`: what follows the current wave, wave after wave, as far as the horizons reach: a prior
   ([`AbstractWavePrior`](@ref EpiRates.AbstractWavePrior)), drawn afresh for each draw; a
   [`WaveParams`](@ref), the same for every draw; or `nothing`, a growth rate of zero after the wave. The
@@ -69,19 +73,23 @@ pull of the most recent oscillations. Each draw sets the log incidence there to 
   [`GPResidual`](@ref)); `false` forecasts the four-phase wave alone.
 """
 function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::AbstractVector{<:Real};
+        logincidence_mean = post.wave.logincidence_mean, logincidence_std = post.wave.logincidence_std,
         nextwave = _with_wave(post.model.prior, post), residual::Bool = true,
         rng::AbstractRNG = Random.default_rng())
-    w = post.wave
-    isnothing(w.logincidence_mean) && throw(ArgumentError("the current wave has no log incidence to start \
-        the forecast from; give logincidence_mean (and logincidence_std) to segment or CurrentWave."))
-    return _forecast(post, h, w.logincidence_mean, w.logincidence_std; nextwave, residual, rng)
+    isnothing(logincidence_mean) && throw(ArgumentError("no log incidence to start the forecast from; give \
+        logincidence_mean (and logincidence_std) to segment, CurrentWave or predict."))
+    n = length(post.wave)
+    w = CurrentWave(post.wave; logincidence_mean,
+        logincidence_std = _align_end(logincidence_std, n, :logincidence_std))
+    return _forecast(post, h, w; nextwave, residual, rng)
 end
 
-# A forecast from the log incidence `x` with standard deviation `s` at the wave's times, or from numbers at
-# the start (as the plots of the growth rate do, which do not depend on them).
-function _forecast(post, h, x, s; nextwave, residual, rng = Random.default_rng())
+# A forecast from the log incidence of the wave `w`, or from zero if it has none (as the plots of the growth
+# rate do, which do not depend on it).
+function _forecast(post, h, w = post.wave; nextwave, residual, rng = Random.default_rng())
     isempty(h) && throw(ArgumentError("give at least one horizon."))
-    w = post.wave
+    x = something(w.logincidence_mean, 0.0)
+    s = isnothing(w.logincidence_mean) ? 0.0 : w.logincidence_std
     h = collect(Float64, h)
     t = w.tlast .+ h
     all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
@@ -112,7 +120,7 @@ function _forecast(post, h, x, s; nextwave, residual, rng = Random.default_rng()
             peaks[d] = _trajectory_peak(θ, g, r, lx)
         end
     end
-    return WaveForecast(post, h, t, ta, nextwaves, rate, logx, peaks, _observed(x, w))
+    return WaveForecast(post, w, h, t, ta, nextwaves, rate, logx, peaks, _observed(x, w))
 end
 
 _mean_rate(θ, ν, s) = growth_rate(θ, s) + sum(((a, η),) -> growth_rate(η, s - a), ν; init = 0.0)

@@ -89,7 +89,7 @@ end
     if w isa CurrentWave
         h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
-        fc = _forecast(post, h, 0.0, 0.0; nextwave, residual)
+        fc = _forecast(post, h; nextwave, residual)
         push!(segments, (fc.t, fc.growth_rate, 3, "Forecast"))
     end
     for (tg, rates, color, name) in segments
@@ -115,7 +115,7 @@ end
 end
 
 function _forecast_data(fc, target, sig)
-    w = fc.posterior.wave
+    w = fc.wave
     target === :growth_rate && return _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, sig)
     isnothing(w.logincidence_mean) && return nothing
     f = target === :incidence ? exp : identity

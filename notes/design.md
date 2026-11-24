@@ -256,7 +256,8 @@ turing_model(model, w)                        # the DynamicPPL model, for condit
 
 ## 6. Forecast ##
 fc = predict(post, -7:28;                    # StatsAPI.predict; starts at the earliest horizon if negative,
-    nextwave  = prior)                       # from the wave's log incidence, drawn from Normal(mean, std) per draw
+    logincidence_mean, logincidence_std,     # default the wave's (as SciML's solve(prob; u0)); drawn per draw
+    nextwave  = prior)
                                              # default nextwave: fit prior refitted with the current wave; WaveParams; nothing
 fc[:incidence]; fc[:growth_rate]; fc[:logincidence]   # draws × horizons; incidence = exp(log incidence)
 quantile(fc, :incidence, (0.05, 0.5, 0.95))  # horizons × levels
@@ -432,8 +433,10 @@ TimeSeriesDecompositions (`trend`), which may rename its fields. Julia style: no
 prefixed without an underscore as in `logpdf`, `logdet`; words otherwise separated (`growth_rate`, not
 `growthrate`); `rate` alone would clash with Distributions' export. The log transform is fixed (counts with zeros
 replaced, e.g. by 0.5): `inverse` was removed and the incidence is `exp` of the log incidence. The log incidence is
-data of the wave, given once to `segment` (or `CurrentWave`), so `predict(curr, h)` takes no data keywords and
-plots draw it behind the forecast.
+data of the wave, given once to `segment` (or `CurrentWave`), so `predict(curr, h)` needs no data keywords; it
+accepts them to override the wave's without refitting, as SciML's `solve(prob; u0, p)` overrides the problem's,
+and `fc.wave` holds the wave forecast from, which plots draw behind the forecast. A growth-rate-only `predict`
+(no level) was rejected: users want incidence, and `plot(curr)` shows the growth-rate forecast.
 
 ### 8.7 Open issues (2026-11-23)
 

@@ -2,14 +2,10 @@ using RecipesBase: RecipesBase
 using Random: Xoshiro
 using Statistics: quantile
 
-# Forecast `post` with the log incidence `logincidence_mean` on its wave (a number fills it), as if given to
-# `segment`; the fit does not depend on it.
-function predict_from(post, h; logincidence_mean, logincidence_std = 0, kwargs...)
+# Forecast `post` from the log incidence `logincidence_mean`, a number filling the wave.
+function predict_from(post, h; logincidence_mean, kwargs...)
     x = logincidence_mean isa Real ? fill(logincidence_mean, length(post.wave)) : logincidence_mean
-    w = CurrentWave(post.wave; logincidence_mean = x, logincidence_std)
-    p = WavePosterior(post.model, w, post.retcode, post.stats, post.chain, post.draws, post.ϵ, post.l,
-        post.shape_weights)
-    return predict(p, h; kwargs...)
+    return predict(post, h; logincidence_mean = x, kwargs...)
 end
 
 const past3 = map(1:3) do i
@@ -66,7 +62,17 @@ end
     @test all(isnan, incidence_peak(fixed).time[vec(curr[:T_zero]) .≤ 30])
 
     @test_throws ArgumentError predict(curr, h)                       # no log incidence on the wave
-    @test_throws DimensionMismatch CurrentWave(curr.wave; logincidence_mean = logx[(end - 4):end])
+    @test_throws DimensionMismatch predict(curr, h; logincidence_mean = logx[(end - 4):end])
+    @test fc.wave.logincidence_mean == logx && isnothing(curr.wave.logincidence_mean)
+    onwave = fit(WaveModel(model; prior), CurrentWave(r, t; logincidence_mean = logx, logincidence_std = 0.1);
+        rng = Xoshiro(63))
+    @test predict(onwave, h; rng = Xoshiro(64)).logincidence ≈ predict(curr, h; logincidence_mean = logx,
+        logincidence_std = 0.1, rng = Xoshiro(64)).logincidence
+    @test predict(onwave, h; logincidence_mean = logx .+ 1, logincidence_std = 0, nextwave = nothing,
+        residual = false).logincidence ≈ exact.logincidence .+ 1                  # overrides the wave's
+    s = [0.01, 0.02]
+    @test predict(curr, h; logincidence_mean = logx, logincidence_std = s).wave.logincidence_std ==
+          [fill(0.01, length(t) - 2); s]
     @test_throws DomainError predict_from(curr, -31:1; logincidence_mean = 0)
     @test_throws MethodError predict(fit(model, past3[1]; rng = Xoshiro(65)), h)
 end
