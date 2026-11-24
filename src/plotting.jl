@@ -124,10 +124,15 @@ end
 
 const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", incidence = "Incidence")
 
+# `plot(fc)` draws the incidence and `plot(fc, :growth_rate)` or `plot(fc, :logincidence)` the others.
 # Split at the last observation: an Estimate where a forecast that starts earlier overlaps the data, and
 # the Forecast after it, sharing the point at the split. Behind them, the data: the wave's growth rates or
 # its log incidence.
-@recipe function f(fc::WaveForecast; target = :incidence, sig = [0.5, 0.9])
+@recipe f(fc::WaveForecast) = (fc, :incidence)
+
+@recipe function f(fc::WaveForecast, target::Symbol; sig = [0.5, 0.9])
+    target in keys(_GUIDES) || throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
+        :incidence, not :$target."))
     X = getproperty(fc, target)
     data = _forecast_data(fc, target, sig)
     if !isnothing(data)

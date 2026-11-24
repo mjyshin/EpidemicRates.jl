@@ -124,11 +124,11 @@ end
 # Plots defines this; recipes are applied here without it.
 RecipesBase.is_key_supported(::Symbol) = true
 
-# The series of a recipe, with the data's nested recipe expanded as Plots would.
-function recipe(d, x)
-    nested(s) = length(s.args) == 1 && only(s.args) isa EpiRates._DataPlot
-    expand(s) = nested(s) ? RecipesBase.apply_recipe(copy(s.plotattributes), only(s.args)) : [s]
-    return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x)))
+# The series of a recipe, with nested recipes (the data, a forecast's default quantity) expanded as Plots would.
+function recipe(d, x...)
+    nested(s) = !isempty(s.args) && (first(s.args) isa EpiRates._DataPlot || first(s.args) isa WaveForecast)
+    expand(s) = nested(s) ? recipe(copy(s.plotattributes), s.args...) : [s]
+    return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x...)))
 end
 
 @testset "plot recipes" begin
@@ -164,7 +164,7 @@ end
     @test band(ν) != band(nothing)                   # the plotted forecast uses the next wave
 
     fc = predict_from(curr, 0:20; logincidence_mean = 0, nextwave = nothing)
-    series = recipe(Dict{Symbol, Any}(:target => :growth_rate), fc)
+    series = recipe(Dict{Symbol, Any}(), fc, :growth_rate)
     @test labels(series) == ["Data", "", "", "Forecast"]         # the rates, without a real-time error
     @test series[1].args == (curr.wave.t, curr.wave.growth_rate_mean)
     early = predict_from(curr, -7:20; logincidence_mean = 0, nextwave = nothing)
@@ -184,8 +184,9 @@ end
     @test series[1].args[2] ≈ exp.(logx .- 1.6448536269514722 .* s)
     @test series[1].plotattributes[:fillrange] ≈ exp.(logx .+ 1.6448536269514722 .* s)
     @test series[1].plotattributes[:seriescolor] == :lightgray
-    logged = recipe(Dict{Symbol, Any}(:target => :logincidence), fc)
+    logged = recipe(Dict{Symbol, Any}(), fc, :logincidence)
     @test logged[3].args == (t, logx)
+    @test_throws ArgumentError recipe(Dict{Symbol, Any}(), fc, :T_zero)
 end
 
 @testset "the whole wave without horizons" begin
