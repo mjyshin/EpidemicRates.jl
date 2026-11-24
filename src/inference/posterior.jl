@@ -26,6 +26,7 @@ struct WavePosterior{M, W <: AbstractWave, C}
     chain::C
     draws::Matrix{WaveParams{Float64}}
     ϵ::Matrix{Float64}
+    l::Union{Nothing, Matrix{Float64}}
     shape_weights::Union{Nothing, Vector{Float64}}
 end
 
@@ -37,14 +38,15 @@ const _QUANTITIES = (:A_peak, :A_trough, _INFLECTIONS..., _DURATIONS..., :rise, 
 Return the names of the quantities with posterior draws: the amplitudes, the inflection times, the
 durations, the log growths `rise` and `fall`, the curvature `κ` and the model error `ϵ`.
 """
-Base.keys(::WavePosterior) = _QUANTITIES
+Base.keys(post::WavePosterior) = _quantities(typeof(post.model))
 Base.size(post::WavePosterior) = size(post.draws)
 Base.length(post::WavePosterior) = length(post.draws)
 
 function Base.getindex(post::WavePosterior, name::Symbol)
     name === :ϵ && return copy(post.ϵ)
+    name === :l && !isnothing(post.l) && return copy(post.l)
     name in _QUANTITIES || throw(ArgumentError("unknown quantity :$name; use one of \
-        $(join(map(repr, _QUANTITIES), ", "))."))
+        $(join(map(repr, keys(post)), ", "))."))
     return map(θ -> _quantity(θ, name), post.draws)
 end
 
@@ -57,7 +59,9 @@ end
 
 function _draw_at(post::WavePosterior, i)
     θ = post.draws[i]
-    return NamedTuple{_QUANTITIES}((map(k -> _quantity(θ, k), Base.front(_QUANTITIES))..., post.ϵ[i]))
+    wave = (map(k -> _quantity(θ, k), Base.front(_QUANTITIES))..., post.ϵ[i])
+    isnothing(post.l) && return NamedTuple{_QUANTITIES}(wave)
+    return NamedTuple{(_QUANTITIES..., :l)}((wave..., post.l[i]))
 end
 
 """
@@ -71,7 +75,7 @@ ordered, so its inflection times stay valid.
 Statistics.mean(post::WavePosterior) = _summarise(mean, post)
 Statistics.median(post::WavePosterior) = _summarise(median, post)
 
-_summarise(f, post) = NamedTuple{_QUANTITIES}(map(k -> f(vec(post[k])), _QUANTITIES))
+_summarise(f, post) = NamedTuple{keys(post)}(map(k -> f(vec(post[k])), keys(post)))
 
 """
     rand([rng,] post::WavePosterior, [n])
@@ -83,7 +87,8 @@ function Random.rand(rng::AbstractRNG, sp::Random.SamplerTrivial{<:WavePosterior
     post = sp[]
     return _draw_at(post, rand(rng, eachindex(post.draws)))
 end
-Base.eltype(::Type{<:WavePosterior}) = NamedTuple{_QUANTITIES, NTuple{length(_QUANTITIES), Float64}}
+Base.eltype(::Type{<:WavePosterior{M}}) where {M} =
+    NamedTuple{_quantities(M), NTuple{length(_quantities(M)), Float64}}
 
 """
     rhat(post::WavePosterior; kwargs...)
@@ -97,7 +102,7 @@ MCMCDiagnosticTools.rhat(post::WavePosterior; kwargs...) = _diagnose(rhat, post;
 MCMCDiagnosticTools.ess(post::WavePosterior; kwargs...) = _diagnose(ess, post; kwargs...)
 
 function _diagnose(f, post; kwargs...)
-    return NamedTuple{_QUANTITIES}(map(_QUANTITIES) do k
+    return NamedTuple{keys(post)}(map(keys(post)) do k
         x = post[k]
         _isconstant(x) ? NaN : only(f(reshape(x, size(x)..., 1); kwargs...))
     end)
@@ -113,10 +118,10 @@ Return a table, as a `NamedTuple` of columns, with one row per quantity in `keys
 `mean`, `std`, the `quantiles` (columns `q5`, `q50`, `q95`, …), bulk `ess` and `rhat`.
 """
 function StatsBase.summarystats(post::WavePosterior; quantiles = (0.05, 0.5, 0.95))
-    xs = map(k -> vec(post[k]), _QUANTITIES)
+    xs = map(k -> vec(post[k]), keys(post))
     qs = NamedTuple{Tuple(Symbol("q", _percent(p)) for p in quantiles)}(
         Tuple([quantile(x, p) for x in xs] for p in quantiles))
-    return (; name = collect(_QUANTITIES), mean = collect(map(mean, xs)), std = collect(map(std, xs)),
+    return (; name = collect(keys(post)), mean = collect(map(mean, xs)), std = collect(map(std, xs)),
         qs..., ess = collect(values(ess(post))), rhat = collect(values(rhat(post))))
 end
 

@@ -95,7 +95,7 @@ end
 
 # The log likelihood of the rates given the wave and the amplitude ϵ of the residual: a sum over independent
 # rates for a white residual (`S` is nothing), or through the precomputed spectral form of a GP residual.
-function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, ::Nothing)
+function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, ::Nothing)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
     ϵ² = ϵ^2
     return sum(eachindex(w.t)) do i
@@ -105,31 +105,49 @@ function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, ::Nothing)
     end
 end
 
-function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, S::_Spectral)
+function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, S::_Spectral)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
     e = [w.rate_mean[i] - w.rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
     return _logdensity(S, e, ϵ)
 end
 
+# A sampled lengthscale: the Kalman filter on the state-space form of the kernel.
+struct _Kalman{K}
+    kernel::K
+    d::Vector{Float64}
+end
+
+function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, l, S::_Kalman)
+    A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
+    e = [w.rate_mean[i] - w.rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+         for i in eachindex(w.t)]
+    return _kalman_logdensity(S.kernel, w.t, e, S.d, ϵ, l)
+end
+
 _discrete(s::FixedShape, _) = ([s.κ], [0.0])
 _discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
 
-# The rates are rate_mean = r(t; θ) + f(t) + e, the residual f ~ GP(0, ϵ² k) and the real-time error
-# e ~ Normal(rate_bias, rate_std²). A discrete κ is summed
+# The rates are rate_mean = r(t; θ) + f(t) + e, the residual f ~ GP(0, ϵ² k) (with a lengthscale l if sampled)
+# and the real-time error e ~ Normal(rate_bias, rate_std²). A discrete κ is summed
 # out; `lw` keeps the log posterior weight of each κ given the other parameters.
 @model function _wavemodel(w::AbstractWave, m, p::NamedTuple, S)
     a ~ to_submodel(_magnitude(m.amplitudes, p), false)
     Δ ~ to_submodel(_timing(m.times, p, w), false)
     ϵ ~ p.ϵ
+    if _sampled_l(m.residual)
+        l ~ p.l
+    else
+        l = nothing
+    end
     if m.shape isa ContinuousShape
         κ ~ p.κ
         κs = [κ]
-        lw = [_loglik(w, m.amplitudes, a, Δ, κ, ϵ, S)]
+        lw = [_loglik(w, m.amplitudes, a, Δ, κ, ϵ, l, S)]
     else
         κs, lw0 = _discrete(m.shape, p)
-        lw = map((κ, l0) -> l0 + _loglik(w, m.amplitudes, a, Δ, κ, ϵ, S), κs, lw0)
+        lw = map((κ, l0) -> l0 + _loglik(w, m.amplitudes, a, Δ, κ, ϵ, l, S), κs, lw0)
     end
     @addlogprob! (; loglikelihood = logsumexp(lw))
-    return (; a, Δ, ϵ, κs, lw)
+    return (; a, Δ, ϵ, l, κs, lw)
 end

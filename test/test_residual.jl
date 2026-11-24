@@ -1,5 +1,6 @@
 using Distributions: MvNormal, logpdf
-using KernelFunctions: Matern52Kernel, kernelmatrix, with_lengthscale
+using KernelFunctions: ExponentialKernel, Matern32Kernel, Matern52Kernel, SqExponentialKernel, kernelmatrix,
+                       with_lengthscale
 using LinearAlgebra: Diagonal, I, cholesky
 using Random: Xoshiro, randn
 using RecipesBase: RecipesBase
@@ -21,8 +22,8 @@ end
 @testset "GPResidual validation" begin
     @test GPResidual().kernel isa Matern52Kernel && isnothing(GPResidual().l)
     @test_throws DomainError GPResidual(; l = 0)
-    w = PastWave(growth_rate.(θtrue, 0:64), 0:64; T = 65)
-    @test_throws ArgumentError fit(WaveModel(; residual = GPResidual()), w)
+    @test_throws ArgumentError GPResidual(SqExponentialKernel())          # no state-space form
+    @test GPResidual(SqExponentialKernel(); l = 5).l == 5
     @test WaveModel(WaveModel(); residual = GPResidual(; l = 1)).residual.l == 1
     @test sprint(show, GPResidual(; l = 6)) isa String
 end
@@ -35,7 +36,7 @@ end
     a = (A_peak = θ.A_peak, A_trough = θ.A_trough)
     μ = growth_rate.(θ, t) .+ w.rate_bias
     D = Diagonal(EpiRates._error_variance(w))
-    loglik(S, ϵ) = EpiRates._loglik(w, Amplitudes(), a, θ.Δ, θ.κ, ϵ, S)
+    loglik(S, ϵ) = EpiRates._loglik(w, Amplitudes(), a, θ.Δ, θ.κ, ϵ, nothing, S)
     for ϵ in (0.001, 0.005)
         K = kernelmatrix(with_lengthscale(Matern52Kernel(), 5.0), t)
         S = EpiRates._spectral(GPResidual(; l = 5.0), w)
@@ -76,7 +77,7 @@ end
     for r in (GPResidual(; l = 5.0), WhiteResidual())
         model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
         post = WavePosterior(model, w, :Success, (divergences = 0, ndraws = n, nchains = 1), nothing,
-            fill(θtrue, n, 1), fill(0.004, n, 1), nothing)
+            fill(θtrue, n, 1), fill(0.004, n, 1), r isa GPResidual ? fill(r.l, n, 1) : nothing, nothing)
         F = EpiRates._residual_paths(Xoshiro(85), r, post, [t; 120.0])
         @test vec(mean(F[:, 1:(end - 1)]; dims = 1)) ≈ bump rtol = 0.01
         @test abs(mean(F[:, end])) < 4 * 0.004 / sqrt(n)
@@ -123,4 +124,53 @@ end
         tg, med = estimate.args
         @test length(tg) == 200 && med ≈ [median([growth_rate(θ, s) for θ in θs]) for s in tg]
     end
+end
+
+@testset "the Kalman filter is the exact GP likelihood" begin
+    t = sort!(unique!([collect(0.0:1.0:30.0); [3.5, 10.25, 31.7, 40.0]]))
+    e = 0.003 .* sin.(t ./ 4)
+    d = collect(range(1e-6, 4e-5; length = length(t)))
+    for kernel in (ExponentialKernel(), Matern32Kernel(), Matern52Kernel()), (ϵ, l) in ((0.004, 6.0), (0.01, 2.5))
+        K = ϵ^2 .* kernelmatrix(with_lengthscale(kernel, l), t) + Diagonal(d)
+        @test EpiRates._kalman_logdensity(kernel, t, e, d, ϵ, l) ≈ logpdf(MvNormal(zeros(length(t)), K), e)
+    end
+end
+
+@testset "Kalman paths match the conditional GP" begin
+    t = collect(0.0:1.0:30.0)
+    w = CurrentWave(growth_rate.(θtrue, t) .+ 0.004 .* sin.(t ./ 5), t; rate_std = 2e-4)
+    n = 4000
+    g = [5.5, 20.0, 30.0, 34.0, 60.0]
+    paths = map((GPResidual(; l = 6.0), GPResidual())) do r
+        model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
+        post = WavePosterior(model, w, :Success, (divergences = 0, ndraws = n, nchains = 1), nothing,
+            fill(θtrue, n, 1), fill(0.004, n, 1), fill(6.0, n, 1), nothing)
+        EpiRates._residual_paths(Xoshiro(90), r, post, g)
+    end
+    @test vec(mean(paths[1]; dims = 1)) ≈ vec(mean(paths[2]; dims = 1)) atol = 3e-4
+    @test vec(std(paths[1]; dims = 1)) ≈ vec(std(paths[2]; dims = 1)) rtol = 0.08
+end
+
+@testset "a sampled lengthscale" begin
+    rng = Xoshiro(91)
+    waves = [gp_wave(WaveParams(θtrue; A_peak = 0.04 + 0.005k, T = 70 + 5k), rng) for k in 1:3]
+    model = WaveModel(; residual = GPResidual())
+    # A free lengthscale can trade off with the trough (a longer l explains a later trough), so chains may
+    # settle in different modes (design note §8.7); this checks that the pieces work, not that they mix.
+    posts = fit.(model, waves; rng = Xoshiro(92))
+    @test all(p -> :l in keys(p) && 0.4ψtrue.l < median(vec(p[:l])) < 2.5ψtrue.l, posts)
+    @test haskey(median(posts[1]), :l) && haskey(rand(posts[1]), :l) && :l in summarystats(posts[1]).name
+
+    prior = fit(IndependentPrior(), posts)
+    @test haskey(prior.marginals, :l) && haskey(prior.marginals, :ϵ)
+    w = gp_wave(θtrue, Xoshiro(93))
+    t = w.t[1:31]
+    curr = fit(WaveModel(model; prior = prior), CurrentWave(w.rate_mean[1:31], t; rate_std = w.rate_std[1:31]);
+        rng = Xoshiro(94))
+    @test length(unique(curr[:l])) > 100 && all(isfinite, curr[:l])
+    logx = log(100) .+ log_incidence.(θtrue, t)
+    fc = predict(curr, -7:30; log_incidence_mean = logx, nextwave = nothing, rng = Xoshiro(95))
+    @test all(≈(logx[end - 7]), fc[:log_incidence][:, 1]) && all(isfinite, fc[:incidence])
+    @test count(x -> get(x.plotattributes, :label, "") == "Forecast",
+        RecipesBase.apply_recipe(Dict{Symbol, Any}(), curr)) == 1
 end

@@ -62,3 +62,7 @@ function WaveModel(m::WaveModel; shape = m.shape, times = m.times, amplitudes = 
         nchains = m.nchains)
     return WaveModel(; shape, times, amplitudes, residual, prior, sampler, ndraws, nchains)
 end
+
+# The quantities of a posterior: those of every wave, and the lengthscale of a GP residual.
+_quantities(::Type) = _QUANTITIES
+_quantities(::Type{<:WaveModel{<:Any, <:Any, <:Any, <:GPResidual}}) = (_QUANTITIES..., :l)

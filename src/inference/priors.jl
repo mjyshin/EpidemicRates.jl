@@ -4,7 +4,9 @@
     DefaultPrior(; duration = nothing, spread = 1.0)
 
 Weakly informative prior scaled by the data: log-normal amplitudes centred on half the range of the
-rates, durations centred on equal phases, all with log-scale standard deviation `spread`. A
+rates, durations centred on equal phases, all with log-scale standard deviation `spread`. A sampled
+lengthscale of a [`GPResidual`](@ref) is log-normal around a twelfth of the duration, with log-scale
+standard deviation 0.5, so that the residual stays below the scale of the phases. A
 [`PastWave`](@ref) sets the duration scale; an [`CurrentWave`](@ref) needs `duration`.
 """
 struct DefaultPrior <: AbstractWavePrior
@@ -33,7 +35,8 @@ function marginals(p::DefaultPrior, m::WaveModel, w::AbstractWave)
     ln(m) = LogNormal(log(m), p.spread)
     amps = _default_amplitudes(m.amplitudes, a, D, ln)
     times = _default_times(m.times, D, ln)
-    return (; amps..., times..., ϵ = ln(a / 10), _default_shape(m.shape)...)
+    l = _sampled_l(m.residual) ? (l = LogNormal(log(D / 12), 0.5),) : (;)
+    return (; amps..., times..., ϵ = ln(a / 10), l..., _default_shape(m.shape)...)
 end
 
 _default_amplitudes(::Amplitudes, a, _, ln) = (A_peak = ln(a), A_trough = ln(a))
@@ -70,6 +73,7 @@ function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
     isnothing(p.marginals) &&
         throw(ArgumentError("the prior is unfitted: use fit(IndependentPrior(…), posteriors)."))
     need = (coord_names(m.amplitudes)..., coord_names(m.times)..., :ϵ,
+        (_sampled_l(m.residual) ? (:l,) : ())...,
         (m.shape isa FixedShape ? () : (:κ,))...)
     missing_keys = filter(k -> !haskey(p.marginals, k), need)
     isempty(missing_keys) || throw(ArgumentError("the prior lacks the coordinates \
@@ -111,18 +115,21 @@ function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior};
 end
 
 # The draws of one wave that a prior is fitted to.
-_thin(post::WavePosterior) = (θ = vec(post.draws), ϵ = vec(post.ϵ), weights = post.shape_weights)
+_thin(post::WavePosterior) = (θ = vec(post.draws), ϵ = vec(post.ϵ),
+    l = isnothing(post.l) ? nothing : vec(post.l), weights = post.shape_weights)
 
 function _fit_waves(family, model, floor, waves)
     n = minimum(w -> length(w.θ), waves)
     thin(x) = x[round.(Int, range(1, length(x), n))]
-    waves = map(w -> (θ = thin(w.θ), ϵ = thin(w.ϵ), weights = w.weights), waves)
+    waves = map(w -> (θ = thin(w.θ), ϵ = thin(w.ϵ), l = isnothing(w.l) ? nothing : thin(w.l),
+        weights = w.weights), waves)
     θs = reduce(vcat, [w.θ for w in waves])
     ϵs = reduce(vcat, [w.ϵ for w in waves])
     amps = _fit_coords(family, model.amplitudes, θs)
     times = _fit_coords(family, model.times, θs)
     κ = _fit_shape(model.shape, waves, θs, floor)
-    marg = (; amps..., times..., ϵ = fit(family, ϵs), κ...)
+    l = _sampled_l(model.residual) ? (l = fit(family, reduce(vcat, [w.l for w in waves])),) : (;)
+    marg = (; amps..., times..., ϵ = fit(family, ϵs), l..., κ...)
     return IndependentPrior(family, marg, (; model, floor, draws = waves))
 end
 

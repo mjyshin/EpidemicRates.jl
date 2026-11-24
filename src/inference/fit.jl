@@ -7,7 +7,8 @@ Return the DynamicPPL model that `fit` samples, for use with `condition`, `fix`,
 sampler.
 """
 function turing_model(m::WaveModel, w::AbstractWave)
-    S = m.residual isa WhiteResidual ? nothing : _spectral(m.residual, w)
+    S = m.residual isa WhiteResidual ? nothing :
+        _sampled_l(m.residual) ? _Kalman(m.residual.kernel, _error_variance(w)) : _spectral(m.residual, w)
     return _wavemodel(w, m, marginals(m.prior, m, w), S)
 end
 
@@ -34,7 +35,9 @@ function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rn
     weights = m.shape isa DiscreteShape ? mean(softmax(r.lw) for r in R) : nothing
     retcode, divergences = _convergence(m, R, chain)
     stats = (; divergences, ndraws = m.ndraws, nchains = m.nchains)
-    return WavePosterior(m, w, retcode, stats, chain, draws, map(r -> r.ϵ, R), weights)
+    l = _sampled_l(m.residual) ? map(r -> r.l, R) :
+        m.residual isa GPResidual ? fill(m.residual.l, size(R)) : nothing
+    return WavePosterior(m, w, retcode, stats, chain, draws, map(r -> r.ϵ, R), l, weights)
 end
 
 # Start a chain at the most probable of `k` prior draws. Turing's default, uniform(-2, 2) in the
@@ -56,10 +59,11 @@ end
 # Diagnose the sampled coordinates on an unbounded scale: logs, and the logit of a continuous κ.
 function _convergence(m::WaveModel, R::AbstractMatrix, chain)
     κs = m.shape isa ContinuousShape
-    Q = Array{Float64}(undef, size(R)..., length(coord_names(m.amplitudes)) + 5 + κs)
+    ls = _sampled_l(m.residual)
+    Q = Array{Float64}(undef, size(R)..., length(coord_names(m.amplitudes)) + 5 + ls + κs)
     for j in axes(R, 2), i in axes(R, 1)
         r = R[i, j]
-        q = log.((values(r.a)..., r.Δ..., r.ϵ))
+        q = log.((values(r.a)..., r.Δ..., r.ϵ, (ls ? (r.l,) : ())...))
         Q[i, j, :] .= κs ? (q..., _unit_logit(m.shape, only(r.κs))) : q
     end
     rh = rhat(Q)

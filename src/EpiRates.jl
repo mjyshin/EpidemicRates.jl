@@ -5,7 +5,8 @@ module EpiRates
 using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet, LogNormal, Normal, Uniform,
                      logccdf, logcdf, logdiffcdf, logpdf, ncategories, probs, truncated
 using DynamicPPL: @addlogprob!, @model, InitFromParams, logjoint, returned, to_submodel
-using KernelFunctions: Kernel, Matern52Kernel, WhiteKernel, kernelmatrix, with_lengthscale
+using KernelFunctions: ExponentialKernel, Kernel, Matern32Kernel, Matern52Kernel, WhiteKernel, kernelmatrix,
+                       with_lengthscale
 using LinearAlgebra: I, Symmetric, cholesky, diag, eigen, issuccess
 using LogExpFunctions: logit, logsumexp, softmax
 using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
@@ -13,6 +14,7 @@ using Optim: Optim, NelderMead, optimize
 using Random: Random, AbstractRNG
 using RecipesBase: @recipe, @series
 using SciMLPublic: @public
+using StaticArrays: @SMatrix, SMatrix, SVector
 using Statistics: Statistics, mean, median, quantile, std
 using StatsBase: StatsBase, summarystats
 using Turing: MCMCSerial, MCMCThreads, NUTS, sample
@@ -28,6 +30,7 @@ include("data/segment.jl")
 
 include("inference/timeparams.jl")
 include("inference/posterior.jl")
+include("inference/statespace.jl")
 include("inference/residual.jl")
 include("inference/wavemodel.jl")
 include("inference/priors.jl")

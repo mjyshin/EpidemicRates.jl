@@ -20,8 +20,14 @@ struct WhiteResidual <: AbstractResidual end
 """
     GPResidual(kernel = Matern52Kernel(); l = nothing)
 
-Smooth misfit, a Gaussian process with the stationary `kernel` at lengthscale `l`. The lengthscale is fixed
-in a fit; estimate it from past waves with `fit(GPResidual(), posteriors)`.
+Smooth misfit, a Gaussian process with the stationary `kernel` at lengthscale `l`.
+
+- Without `l`, the lengthscale is sampled with the wave and `ϵ`, with a prior like theirs (scaled to the
+  wave by [`DefaultPrior`](@ref), learned from past waves by [`IndependentPrior`](@ref)). The likelihood
+  then comes from the state-space form of the kernel by a Kalman filter, in O(n), which needs a Matérn
+  kernel of order 1/2, 3/2 or 5/2.
+- With `l`, the lengthscale is fixed and any kernel works; `fit(GPResidual(), posteriors)` estimates it
+  from past waves.
 
 !!! note
     The rates must be smooth, as a smoother's are, or carry their noise in `rate_std`: the GP cannot
@@ -32,21 +38,22 @@ struct GPResidual{K} <: AbstractResidual
     l::Union{Nothing, Float64}
     function GPResidual(kernel::Kernel = Matern52Kernel(); l::Union{Nothing, Real} = nothing)
         isnothing(l) || l > 0 || throw(DomainError(l, "l must be positive."))
+        isnothing(l) && !_has_statespace(kernel) && throw(ArgumentError("a sampled lengthscale needs a \
+            Matérn kernel of order 1/2, 3/2 or 5/2; give l to fix it for $kernel."))
         return new{typeof(kernel)}(kernel, l)
     end
 end
+
+# Whether the lengthscale is sampled in a fit.
+_sampled_l(r) = r isa GPResidual && isnothing(r.l)
 
 Base.show(io::IO, r::GPResidual) = print(io, "GPResidual(", r.kernel, "; l = ", _round(r.l), ")")
 _round(::Nothing) = nothing
 _round(x) = round(x; sigdigits = 4)
 
-# The kernel at unit amplitude.
+# The kernel at unit amplitude, for a fixed lengthscale.
 _kernel(::WhiteResidual) = WhiteKernel()
-function _kernel(r::GPResidual)
-    isnothing(r.l) && throw(ArgumentError("the GPResidual has no lengthscale: estimate it from past waves \
-        with fit(GPResidual(), posteriors), or give l."))
-    return with_lengthscale(r.kernel, r.l)
-end
+_kernel(r::GPResidual) = with_lengthscale(r.kernel, r.l)
 
 # The variance of the real-time error, with a floor relative to the rates so that it can be inverted.
 _error_variance(w) = w.rate_std .^ 2 .+ 1e-12 * max(maximum(abs2, w.rate_mean), eps())
@@ -84,7 +91,8 @@ _solve(S::_Spectral, e, ϵ) = S.W' * ((S.W * e) ./ (ϵ^2 .* S.λ .+ 1))
 Estimate the lengthscale `l` by maximum marginal likelihood (type II), pooled over the waves of
 `posteriors` at their posterior median shapes and amplitudes `ϵ`, and return the fitted `GPResidual`. The
 posteriors may come from a white or a GP residual; refitting the waves with the result and estimating again
-refines it. `l` gives the starting value.
+refines it. `l`, or the residual's own, gives the starting value; give one for a kernel without a
+state-space form, as `fit(GPResidual(SqExponentialKernel(); l = 5), posteriors)`.
 """
 function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Nothing, Real} = nothing)
     isempty(posts) && throw(ArgumentError("no posteriors to fit the residual to."))
@@ -92,7 +100,7 @@ function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Not
         m = median(post)
         (post.wave, _residuals(post.wave, WaveParams(m)), m.ϵ)
     end
-    l0 = something(l, 5 * median(diff(first(data)[1].t)))
+    l0 = something(l, r.l, 5 * median(diff(first(data)[1].t)))
     nlml(x) = -sum(data) do (w, e, ϵ)
         _logdensity(_spectral(GPResidual(r.kernel; l = exp(only(x))), w), e, ϵ)
     end
@@ -103,10 +111,12 @@ end
 
 _residuals(w::AbstractWave, θ::WaveParams) = w.rate_mean .- w.rate_bias .- growth_rate.(θ, w.t)
 
-# Draws of the residual at times `g`, conditioned for each posterior draw on its residuals and amplitude, by
-# pathwise conditioning: a joint prior draw at the wave's times and `g`, corrected by the data. A matrix of
+# Draws of the residual at times `g`, conditioned for each posterior draw on its residuals and its amplitude
+# (and lengthscale): by forward filtering and backward sampling if the lengthscale is sampled, and otherwise
+# by pathwise conditioning, a joint prior draw at the wave's times and `g` corrected by the data. A matrix of
 # draws × times.
 function _residual_paths(rng, r::AbstractResidual, post, g)
+    _sampled_l(r) && return _kalman_paths(rng, r, post, g)
     w = post.wave
     n = length(w.t)
     k = _kernel(r)
@@ -119,6 +129,19 @@ function _residual_paths(rng, r::AbstractResidual, post, g)
         u = ϵ .* (L * randn(rng, size(L, 1)))
         e = _residuals(w, θ) .- u[1:n] .- sd .* randn(rng, n)
         F[d, :] = u[(n + 1):end] .+ ϵ^2 .* (Kgo * _solve(S, e, ϵ))
+    end
+    return F
+end
+
+function _kalman_paths(rng, r::GPResidual, post, g)
+    w = post.wave
+    s = sort!(unique!([w.t; g]))
+    obs = in(Set(w.t)).(s)
+    at = searchsortedfirst.(Ref(s), g)
+    d = _error_variance(w)
+    F = Matrix{Float64}(undef, length(post), length(g))
+    for (k, (θ, ϵ, l)) in enumerate(zip(vec(post.draws), vec(post.ϵ), vec(post.l)))
+        F[k, :] = _kalman_path(rng, r.kernel, s, obs, _residuals(w, θ), d, ϵ, l)[at]
     end
     return F
 end

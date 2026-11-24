@@ -412,6 +412,18 @@ l was tried and dropped: the factorisation per gradient step made a 27-day wave 
 - On the data (2022-10-01): ψ refined to ϵ ≈ 0.0086, l ≈ 7.8 days; forecast peak 18 days after τ (90%: 7–34),
   against 24 (19–31) for the white model; the settled trend peaked about 14 days after τ.
 
+### 8.6b Sampled lengthscale (2026-11-24)
+
+`GPResidual(kernel)` without `l` samples ϵ and l, the likelihood from a Kalman filter on the state-space form of
+Matérn-1/2, 3/2 and 5/2 (src/inference/statespace.jl; Joseph-form updates; exact transition via the nilpotent
+F + λI). `GPResidual(kernel; l)` keeps the fixed-l path for any kernel. DefaultPrior: l ~ LogNormal(log(D/12), 0.5);
+IndependentPrior learns l like ϵ. Forecasts and plots draw the residual per draw by forward filtering, backward
+sampling. Cost vs fixed l (4 × 1000 draws, COVID data): 1.4× (current, 27 days), 1.6× (past[2], 101 days). On the
+COVID waves all fits converge (R-hat ≤ 1.008), l ≈ 9-10 days (90% ≈ 6-14), longer than the fixed-l ML estimate
+(5-7). On simulated waves, a free l opens a second mode (l ≈ 9 with T_trough ≈ 57 vs l ≈ 6 with T_trough ≈ 50.6;
+truth 6 and 54): 1-2 of 4 chains settle in it, R-hat 1.25-1.57; NUTS(0.9-0.95) removes divergences but not the
+modes. Kept on trial; drop it if the backtest does not favour it.
+
 ### 8.7 Open issues (2026-11-23)
 
 - **`Areas` with `GPResidual` traps chains.** Over 5 seeds × 4 chains on a synthetic wave: InflectionTimes + Areas

@@ -87,7 +87,7 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
     σ = _at(log_incidence_std, w, ta, :log_incidence_std)
     σ ≥ 0 || throw(DomainError(σ, "log_incidence_std must be non-negative."))
     next = _nextwave(nextwave, post)
-    g = residual ? _grid(post.model.residual, w, ta, t) : nothing
+    g = residual ? _grid(post.model.residual, post, ta, t) : nothing
     F = residual ? _residual_paths(rng, post.model.residual, post, g) : nothing
     D = length(post)
     rate = Matrix{Float64}(undef, D, length(t))
@@ -123,8 +123,8 @@ end
 # The times at which the residual is drawn: the forecast times, and a grid from the start fine enough to
 # integrate it, the step of the observations for white noise and finer for a short lengthscale.
 _step(w) = length(w.t) > 1 ? median(diff(w.t)) : 1.0
-_grid(::WhiteResidual, w, ta, t) = _gridded(_step(w), ta, t)
-_grid(r::GPResidual, w, ta, t) = _gridded(min(_step(w), r.l / 4), ta, t)
+_grid(::WhiteResidual, post, ta, t) = _gridded(_step(post.wave), ta, t)
+_grid(::GPResidual, post, ta, t) = _gridded(min(_step(post.wave), quantile(vec(post.l), 0.05) / 4), ta, t)
 function _gridded(δ, ta, t)
     tmax = maximum(t)
     return sort!(unique!([collect(range(ta, tmax; length = ceil(Int, (tmax - ta) / δ) + 1)); t]))
