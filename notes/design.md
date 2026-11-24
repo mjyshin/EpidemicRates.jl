@@ -272,11 +272,11 @@ bt = backtest(model, v; τs, horizons = 1:14, revision = EmpiricalRevision(; hor
 summary(bt)                                  # mean WIS per horizon, coverage before/after peak, peak errors
 
 ## 8. Plotting (RecipesBase) ##
-plot(past[1]); plot(curr; sig = [0.5, 0.9])   # data with growth_rate_std bands at sig, Estimate; curr adds Forecast via predict's next waves
+plot(past[1]); plot(curr; levels = [0.5, 0.9])   # data with growth_rate_std bands at the levels, Estimate; curr adds Forecast via predict's next waves
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
 # colours: Estimate 1, held-out data 2 (reserved), Forecast 3; medians at linewidth 3; a white residual's forecast
 # is drawn at the data's step, since white noise has no meaning between observations
-plot(fc); plot(fc, :growth_rate; sig = (), samp = 50)   # as DelayDynamics: sig levels/()/false, samp count/true/false                 # forecast median and bands (RecipesBase)
+plot(fc); plot(fc, :growth_rate; levels = (), samples = 50)   # levels: coverage levels/true/()/false; samples: count/true/false
 ```
 
 Exports are the functions and concrete types above. The abstract types `AbstractWavePrior`,

@@ -1,27 +1,28 @@
 ## Plotting ##
 
 # Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate in colour 1 and the Forecast in
-# colour 3 (colour 2 is left for held-out data). As in DelayDynamics, `sig` gives the levels of the central
+# colour 3 (colour 2 is left for held-out data). `levels` gives the coverage levels of the central
 # intervals drawn as bands around the median (`true` the default levels, `()` the median only, `false`
-# neither), each with opacity 1/(number of levels + 1) so that they stack, and `samp` the number of draws
-# drawn as thin lines (`true` all, `false` none), with opacity 1/√samp.
+# neither), each with opacity 1/(number of levels + 1) so that they stack, and `samples` the number of
+# draws drawn as thin lines (`true` all, `false` none), with opacity 1/√samples. Plural, as Base's `dims` and
+# SciML's `idxs`: one or several.
 
-const _SIG = [0.5, 0.9]
+const _LEVELS = [0.5, 0.9]
 
-# The interval levels of `sig`, widest first; `nothing` for no median and no bands.
-_levels(sig::Bool) = sig ? _levels(_SIG) : nothing
-function _levels(sig)
-    levels = sort(unique(Float64[x for x in sig]); rev = true)
-    all(0 .< levels .< 1) || throw(DomainError(sig, "sig levels must lie in (0, 1)."))
-    return levels
+# The interval levels, widest first; `nothing` for no median and no bands.
+_levels(levels::Bool) = levels ? _levels(_LEVELS) : nothing
+function _levels(levels)
+    lv = sort(unique(Float64[x for x in levels]); rev = true)
+    all(0 .< lv .< 1) || throw(DomainError(levels, "levels must lie in (0, 1)."))
+    return lv
 end
 
 _alpha(levels) = 1 / (length(levels) + 1)
 
-function _nsamples(samp, n)
-    samp isa Bool && return samp ? n : 0
-    0 ≤ samp ≤ n || throw(ArgumentError("samp = $samp is outside 0:$n, the number of draws."))
-    return Int(samp)
+function _nsamples(samples, n)
+    samples isa Bool && return samples ? n : 0
+    0 ≤ samples ≤ n || throw(ArgumentError("samples = $samples is outside 0:$n, the number of draws."))
+    return Int(samples)
 end
 
 # Data as dots over the central intervals of its error at the levels, in light grey, mapped by the
@@ -127,28 +128,28 @@ end
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
 # end a draw would otherwise contribute a rate of zero. `residual = false` draws the four-phase wave r(t; θ)
 # alone, without the residual f.
-@recipe function f(post::WavePosterior; sig = _SIG, samp = false, npoints = 200,
+@recipe function f(post::WavePosterior; levels = _LEVELS, samples = false, npoints = 200,
         nextwave = _with_wave(post.model.prior, post), residual = true)
     w = post.wave
-    levels = _levels(sig)
-    k = _nsamples(samp, length(post))
+    lv = _levels(levels)
+    k = _nsamples(samples, length(post))
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
     legend --> :topright
     @series begin
-        _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels)
+        _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, lv)
     end
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
     @series begin
-        _Trajectories(tg, _rates(post, tg, residual), 1, "Estimate", levels, k)
+        _Trajectories(tg, _rates(post, tg, residual), 1, "Estimate", lv, k)
     end
     if w isa CurrentWave
         h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
         fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
         @series begin
-            _Trajectories(fc.t, fc.growth_rate, 3, "Forecast", levels, k)
+            _Trajectories(fc.t, fc.growth_rate, 3, "Forecast", lv, k)
         end
     end
 end
@@ -169,13 +170,13 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
 # its log incidence.
 @recipe f(fc::WaveForecast) = (fc, :incidence)
 
-@recipe function f(fc::WaveForecast, target::Symbol; sig = _SIG, samp = false)
+@recipe function f(fc::WaveForecast, target::Symbol; levels = _LEVELS, samples = false)
     target in keys(_GUIDES) || throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
         :incidence, not :$target."))
     X = getproperty(fc, target)
-    levels = _levels(sig)
-    k = _nsamples(samp, size(X, 1))
-    data = _forecast_data(fc, target, levels)
+    lv = _levels(levels)
+    k = _nsamples(samples, size(X, 1))
+    data = _forecast_data(fc, target, lv)
     if !isnothing(data)
         @series begin
             data
@@ -190,7 +191,7 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
     for (idx, color, name) in segments
         length(idx) < 2 && continue
         @series begin
-            _Trajectories(fc.t[idx], X[:, idx], color, name, levels, k)
+            _Trajectories(fc.t[idx], X[:, idx], color, name, lv, k)
         end
     end
 end
