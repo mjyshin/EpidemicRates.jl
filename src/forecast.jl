@@ -73,7 +73,9 @@ end
     predict(post::WavePosterior; logincidence_mean, logincidence_std, residual = true, rng)
 
 Forecast the current wave of `post` at horizons `h` from its last observation, continuing with the
-waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory. Without
+waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives one trajectory. A number
+`h` means the daily horizons `0:h`, from the last observation, where the forecast joins the data. (R's
+`forecast(fit, h)` takes `1:h`.) Without
 horizons, return the whole wave at its own times instead, past or current, started at its first
 observation: how the fitted growth rates, integrated, reproduce the incidence.
 
@@ -108,6 +110,13 @@ function StatsAPI.predict(
     t = w.tlast .+ h
     all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
     return _forecast(post, t, w.tlast + min(minimum(h), 0.0), w; h, nextwave, residual, rng)
+end
+
+function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Real; kwargs...)
+    h ≥ 0 ||
+        throw(DomainError(h, "a number of days ahead must be non-negative; give negative \
+        horizons as a range, as -7:h."))
+    return predict(post, 0:h; kwargs...)
 end
 
 function StatsAPI.predict(

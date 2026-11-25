@@ -6,6 +6,9 @@
     @test all(w -> !isempty(w) && first(first(w)) > 30, fc.nextwaves)     # the prior's next waves
     @test fc.wave.logincidence_mean == LOGX30 &&
           isnothing(CURR_PRIOR.wave.logincidence_mean)
+    days = predict(CURR_PRIOR, 90; logincidence_mean = LOGX30, rng = Xoshiro(64))   # a number of days
+    @test days.h == h && days.logincidence == fc.logincidence
+    @test_throws DomainError predict(CURR_PRIOR, -7; logincidence_mean = LOGX30)
 
     # Without the residual or next waves, the wave is integrated exactly and ends at zero growth.
     exact = predict(
