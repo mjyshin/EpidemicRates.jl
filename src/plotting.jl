@@ -2,7 +2,7 @@
 
 # Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate in colour 1 and the Forecast in
 # colour 3 (colour 2 is left for held-out data). `intervals` gives the coverage levels of the central
-# intervals drawn as bands around the median (`true` the default levels, `()` the median only, `false`
+# intervals drawn as bands around the median (`true` the default levels, `()` or `0` the median only, `false`
 # neither), each with opacity 1/(number of levels + 1) so that they stack, and `samples` the number of
 # draws drawn as thin lines (`true` all, `false` none), with opacity 1/√samples. Plural, as Base's `dims` and
 # SciML's `idxs`: one or several.
@@ -12,10 +12,11 @@ const _INTERVALS = [0.5, 0.9]
 
 # The interval levels, widest first; `nothing` for no median and no bands.
 _levels(intervals::Bool) = intervals ? _levels(_INTERVALS) : nothing
+# A level of 0 is the zero-width interval, the median alone, which is drawn anyway.
 function _levels(intervals)
     lv = sort(unique(Float64[x for x in intervals]); rev = true)
-    all(0 .< lv .< 1) || throw(DomainError(intervals, "intervals must lie in (0, 1)."))
-    return lv
+    all(0 .≤ lv .< 1) || throw(DomainError(intervals, "intervals must lie in [0, 1)."))
+    return filter(>(0), lv)
 end
 
 _alpha(levels) = 1 / (length(levels) + 1)

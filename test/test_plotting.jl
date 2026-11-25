@@ -70,5 +70,8 @@ end
     @test labels(one) == ["", "Data", "", "Estimate", "", "Forecast"] && one[3].plotattributes[:fillalpha] == 1 / 2
     @test labels(recipe(fc; intervals = true)) == labels(recipe(fc))
     @test_throws DomainError recipe(fc; intervals = [0.5, 1.2])
+    @test labels(recipe(fc; intervals = 0)) == labels(recipe(fc; intervals = 0.0)) == labels(recipe(fc; intervals = ()))   # zero width
+    @test labels(recipe(fc; intervals = [0, 0.9])) == labels(recipe(fc; intervals = 0.9))
+    @test_throws DomainError recipe(fc; intervals = -0.1)
     @test labels(recipe(CURR; samples = 10, intervals = ())) == ["Data", "", "Estimate", "", "Forecast"]
 end

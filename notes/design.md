@@ -276,7 +276,7 @@ plot(past[1]); plot(curr; intervals = [0.5, 0.9])   # data with growth_rate_std 
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
 # colours: Estimate 1, held-out data 2 (reserved), Forecast 3; medians at linewidth 3; a white residual's forecast
 # is drawn at the data's step, since white noise has no meaning between observations
-plot(fc); plot(fc, :growth_rate; intervals = (), samples = 50)   # intervals: coverage levels/true/()/false (not `levels`: a Plots attribute); samples: count/true/false
+plot(fc); plot(fc, :growth_rate; intervals = (), samples = 50)   # intervals: coverage levels/true/() or 0/false (not `levels`: a Plots attribute); samples: count/true/false
 ```
 
 Exports are the functions and concrete types above. The abstract types `AbstractWavePrior`,
