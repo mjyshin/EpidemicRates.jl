@@ -1,0 +1,116 @@
+# A posterior with its wave replaced, to plot the same draws against other data.
+with_wave(p, w) = WavePosterior(p.model, w, p.retcode, p.stats, p.chain, p.wave_params, p.residual_params,
+    p.shape_weights)
+
+const z90, z50 = 1.6448536269514722, 0.6744897501960817
+
+@testset "a posterior: data, Estimate and Forecast" begin
+    post = with_wave(PAST3_POSTS[1], PastWave(PAST3[1]; growth_rate_std = 0.002))
+    series = recipe(post)
+    @test labels(series) == ["", "", "Data", "", "", "Estimate"]
+    @test series[1].plotattributes[:fillrange] ≈ post.wave.growth_rate_mean .+ z90 * 0.002   # widest first
+    @test series[2].plotattributes[:fillrange] ≈ post.wave.growth_rate_mean .+ z50 * 0.002
+    @test series[6].plotattributes[:seriescolor] == 1 && series[6].plotattributes[:linewidth] == 3
+    @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 6, (1, 2)) &&
+          all(i -> series[i].plotattributes[:fillalpha] == 1 / 3, (4, 5))
+    three = recipe(post; intervals = [0.5, 0.8, 0.9, 0.9])
+    @test count(s -> haskey(s.plotattributes, :fillrange) && s.plotattributes[:seriescolor] == 1, three) == 3
+    @test three[5].plotattributes[:fillalpha] == 1 / 4 && three[1].plotattributes[:fillalpha] == 1 / 8
+
+    series = recipe(CURR)
+    @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast"]   # no growth-rate error, no bands
+    forecast = series[end]
+    @test forecast.plotattributes[:seriescolor] == 1 && forecast.plotattributes[:linestyle] == :dot
+    @test first(forecast.args[1]) == 30
+    @test abs(last(forecast.args[1]) - median(vec(CURR[:T]))) ≤ 1
+    @test all(≈(1), diff(forecast.args[1]))                     # white noise at the data's daily step
+    band(next) = recipe(CURR; nextwave = next)[end - 1].plotattributes[:fillrange]
+    @test band(WaveParams(θtrue; A_peak = 0.03)) != band(nothing)   # the plotted forecast uses the next wave
+    smooth = only(filter(s -> get(s.plotattributes, :label, "") == "Estimate", recipe(CURR; residual = false)))
+    tg, med = smooth.args
+    @test length(tg) == 200 && med ≈ [median([growth_rate(θ, s) for θ in vec(CURR.wave_params)]) for s in tg]
+end
+
+@testset "a forecast: the quantity, the split, the data" begin
+    fc = predict(CURR, -7:20; nextwave = nothing)
+    s = fc.wave.logincidence_std
+    series = recipe(fc)                                          # the incidence by default
+    @test labels(series) == ["", "", "Data", "", "", "Estimate", "", "", "Forecast"]
+    @test series[6].args[1] == 23:30 && series[9].args[1] == 30:50
+    # One colour; the Estimate solid, the Forecast dotted with bands at 2/3 of the opacity.
+    @test series[6].plotattributes[:seriescolor] == series[9].plotattributes[:seriescolor] == 1
+    @test series[6].plotattributes[:linestyle] == :solid && series[9].plotattributes[:linestyle] == :dot
+    @test series[4].plotattributes[:fillalpha] == 1 / 3 && series[7].plotattributes[:fillalpha] ≈ 2 / 9
+    @test series[3].args == (T30, exp.(LOGX30)) && series[3].plotattributes[:seriescolor] == :black
+    @test series[1].args[2] ≈ exp.(LOGX30 .- z90 .* s) && series[1].plotattributes[:fillrange] ≈ exp.(LOGX30 .+ z90 .* s)
+    @test series[1].plotattributes[:seriescolor] == :black && series[1].plotattributes[:fillalpha] == 1 / 6
+    @test recipe(fc, :logincidence)[3].args == (T30, LOGX30)
+    rates = recipe(fc, :growth_rate)
+    @test labels(rates) == ["Data", "", "", "Estimate", "", "", "Forecast"]   # no growth-rate error, no bands
+    @test rates[1].args == (T30, CURR.wave.growth_rate_mean)
+    @test_throws ArgumentError recipe(fc, :T_zero)
+    @test labels(recipe(predict(CURR, 0:20; nextwave = nothing))) == ["", "", "Data", "", "", "Forecast"]
+    @test labels(recipe(predict(PAST3_POSTS[1]))) == ["", "", "Data", "", "", "Estimate"]   # a hindcast
+end
+
+@testset "samples and toggles" begin
+    fc = predict(CURR, -7:20; nextwave = nothing)
+
+    # samples draws thin lines behind the bands, spread over the draws, with opacity 1/√samples.
+    series = recipe(fc; samples = 16)
+    @test labels(series) == ["", "", "Data", "", "", "", "Estimate", "", "", "", "Forecast"]
+    lines = series[4]
+    @test lines.plotattributes[:linealpha] == 1 / 4 && lines.plotattributes[:linewidth] == 0.5
+    x, y = lines.args
+    @test count(isnan, x) == 16 && length(x) == 16 * (8 + 1)
+    @test y[1:8] == fc.incidence[1, 1:8] && y[(end - 8):(end - 1)] == fc.incidence[end, 1:8]
+    @test length(recipe(fc; samples = true)[4].args[1]) == 200 * 9
+    @test_throws ArgumentError recipe(fc; samples = 201)
+
+    # intervals: () the median alone, false neither (the label then on an empty series of full opacity), a
+    # number one band.
+    @test labels(recipe(fc; intervals = ())) == ["Data", "Estimate", "Forecast"]
+    alone = recipe(fc; intervals = false, samples = 4)
+    @test labels(alone) == ["Data", "", "Estimate", "", "Forecast"]
+    @test alone[3].plotattributes[:linealpha] == 1 && all(isnan, alone[3].args[2])
+    @test alone[3].plotattributes[:seriescolor] == alone[2].plotattributes[:seriescolor] == 1
+    @test alone[5].plotattributes[:linestyle] == :dot && !haskey(alone[4].plotattributes, :linestyle)
+    @test alone[2].plotattributes[:linealpha] == 1 / 2 && alone[4].plotattributes[:linealpha] ≈ 1 / 3   # Forecast's lighter
+    @test labels(recipe(fc; intervals = false)) == ["Data"]
+    one = recipe(fc; intervals = 0.9)
+    @test labels(one) == ["", "Data", "", "Estimate", "", "Forecast"] && one[3].plotattributes[:fillalpha] == 1 / 2
+    @test labels(recipe(fc; intervals = true)) == labels(recipe(fc))
+    @test_throws DomainError recipe(fc; intervals = [0.5, 1.2])
+    @test labels(recipe(fc; intervals = 0)) == labels(recipe(fc; intervals = 0.0)) == labels(recipe(fc; intervals = ()))   # zero width
+    @test labels(recipe(fc; intervals = [0, 0.9])) == labels(recipe(fc; intervals = 0.9))
+    @test_throws DomainError recipe(fc; intervals = -0.1)
+
+    # data: true at the levels of intervals, its own levels, () or 0 the dots alone, false none.
+    @test labels(recipe(fc; data = false)) == ["", "", "Estimate", "", "", "Forecast"]
+    @test labels(recipe(fc; data = ())) == labels(recipe(fc; data = 0)) ==
+          ["Data", "", "", "Estimate", "", "", "Forecast"]
+    own = recipe(fc; data = 0.9)
+    @test labels(own) == ["", "Data", "", "", "Estimate", "", "", "Forecast"]
+    @test own[1].plotattributes[:fillrange] ≈ exp.(LOGX30 .+ z90 .* fc.wave.logincidence_std)
+    @test labels(recipe(fc; intervals = 0.9)) == ["", "Data", "", "Estimate", "", "Forecast"]   # data follow
+    @test labels(recipe(fc; intervals = false, data = [0.5, 0.9])) == ["", "", "Data"]
+    @test labels(recipe(fc; intervals = false, samples = 5, data = false)) == ["", "Estimate", "", "Forecast"]
+    @test labels(recipe(CURR; data = false)) == ["", "", "Estimate", "", "", "Forecast"]
+    @test_throws DomainError recipe(fc; data = 1.5)
+    @test labels(recipe(CURR; samples = 10, intervals = ())) == ["Data", "", "Estimate", "", "Forecast"]
+end
+
+@testset "colours: color the model, markercolor the data" begin
+    fc = predict(CURR, -7:20; nextwave = nothing)
+    colour(series, name) = [s.plotattributes[:seriescolor] for s in series if s.plotattributes[:label] == name]
+    series = recipe(fc; seriescolor = 2, samples = 4)              # Plots turns `color` into `seriescolor`
+    @test all(s -> s.plotattributes[:seriescolor] == 2, series[4:7])   # samples, bands, median
+    @test all(s -> s.plotattributes[:seriescolor] == 2, series[8:end])  # and the Forecast
+    @test all(s -> s.plotattributes[:seriescolor] == :black, series[1:3])   # and the data theirs
+    series = recipe(fc; markercolor = :red)
+    @test all(s -> s.plotattributes[:seriescolor] == :red, series[1:3])
+    @test series[1].plotattributes[:fillcolor] == :red              # the bands follow the dots
+    @test colour(series, "Estimate") == [1]
+    @test colour(recipe(CURR; seriescolor = :purple), "Estimate") == [:purple]
+    @test colour(recipe(CURR; seriescolor = :purple), "Forecast") == [:purple]
+end
