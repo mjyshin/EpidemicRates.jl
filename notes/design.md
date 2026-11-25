@@ -274,8 +274,10 @@ summary(bt)                                  # mean WIS per horizon, coverage be
 ## 8. Plotting (RecipesBase) ##
 plot(past[1]); plot(curr; intervals = [0.5, 0.9])   # data with growth_rate_std bands at those levels, Estimate; curr adds Forecast via predict's next waves
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
-# colours: Estimate 1 (or `color`, which is taken off the inherited attributes so it colours the Estimate and its
-# samples only), Forecast 3, data black (or `markercolor`; its bands take the dots' colour at half the model's
+# Estimate solid, Forecast dotted with bands at 2/3 the opacity (observed vs projected, as in weather, climate and
+# central-bank fan charts; dotted, which GR draws at linewidth 3 as short dashes, not :dash, whose long dashes
+# the user found ugly; the bands have no edge, so their opacity alone marks them), both colour 1 (or
+# `color`, which is taken off the inherited attributes so it colours the model only), data black (or `markercolor`; its bands take the dots' colour at half the model's
 # opacity); with samples alone the label sits on an empty full-opacity series; medians at linewidth 3; a white residual's forecast
 # is drawn at the data's step, since white noise has no meaning between observations
 plot(fc); plot(fc, :growth_rate; intervals = (), samples = 50)   # intervals: coverage levels/true/() or 0/false (not `levels`: a Plots attribute); data: true (at intervals' levels)/levels/() or 0/false; samples: count/true/false

@@ -20,7 +20,8 @@ const z90, z50 = 1.6448536269514722, 0.6744897501960817
     series = recipe(CURR)
     @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast"]   # no growth-rate error, no bands
     forecast = series[end]
-    @test forecast.plotattributes[:seriescolor] == 3 && first(forecast.args[1]) == 30
+    @test forecast.plotattributes[:seriescolor] == 1 && forecast.plotattributes[:linestyle] == :dot
+    @test first(forecast.args[1]) == 30
     @test abs(last(forecast.args[1]) - median(vec(CURR[:T]))) ≤ 1
     @test all(≈(1), diff(forecast.args[1]))                     # white noise at the data's daily step
     band(next) = recipe(CURR; nextwave = next)[end - 1].plotattributes[:fillrange]
@@ -36,7 +37,10 @@ end
     series = recipe(fc)                                          # the incidence by default
     @test labels(series) == ["", "", "Data", "", "", "Estimate", "", "", "Forecast"]
     @test series[6].args[1] == 23:30 && series[9].args[1] == 30:50
-    @test series[6].plotattributes[:seriescolor] == 1 && series[9].plotattributes[:seriescolor] == 3
+    # One colour; the Estimate solid, the Forecast dotted with bands at 2/3 of the opacity.
+    @test series[6].plotattributes[:seriescolor] == series[9].plotattributes[:seriescolor] == 1
+    @test series[6].plotattributes[:linestyle] == :solid && series[9].plotattributes[:linestyle] == :dot
+    @test series[4].plotattributes[:fillalpha] == 1 / 3 && series[7].plotattributes[:fillalpha] ≈ 2 / 9
     @test series[3].args == (T30, exp.(LOGX30)) && series[3].plotattributes[:seriescolor] == :black
     @test series[1].args[2] ≈ exp.(LOGX30 .- z90 .* s) && series[1].plotattributes[:fillrange] ≈ exp.(LOGX30 .+ z90 .* s)
     @test series[1].plotattributes[:seriescolor] == :black && series[1].plotattributes[:fillalpha] == 1 / 6
@@ -70,6 +74,7 @@ end
     @test labels(alone) == ["Data", "", "Estimate", "", "Forecast"]
     @test alone[3].plotattributes[:linealpha] == 1 && all(isnan, alone[3].args[2])
     @test alone[3].plotattributes[:seriescolor] == alone[2].plotattributes[:seriescolor] == 1
+    @test alone[5].plotattributes[:linestyle] == :dot && !haskey(alone[4].plotattributes, :linestyle)
     @test labels(recipe(fc; intervals = false)) == ["Data"]
     one = recipe(fc; intervals = 0.9)
     @test labels(one) == ["", "Data", "", "Estimate", "", "Forecast"] && one[3].plotattributes[:fillalpha] == 1 / 2
@@ -94,17 +99,17 @@ end
     @test labels(recipe(CURR; samples = 10, intervals = ())) == ["Data", "", "Estimate", "", "Forecast"]
 end
 
-@testset "colours: color the Estimate, markercolor the data" begin
+@testset "colours: color the model, markercolor the data" begin
     fc = predict(CURR, -7:20; nextwave = nothing)
     colour(series, name) = [s.plotattributes[:seriescolor] for s in series if s.plotattributes[:label] == name]
     series = recipe(fc; seriescolor = 2, samples = 4)              # Plots turns `color` into `seriescolor`
     @test all(s -> s.plotattributes[:seriescolor] == 2, series[4:7])   # samples, bands, median
-    @test all(s -> s.plotattributes[:seriescolor] == 3, series[8:end])  # the Forecast keeps its colour
+    @test all(s -> s.plotattributes[:seriescolor] == 2, series[8:end])  # and the Forecast
     @test all(s -> s.plotattributes[:seriescolor] == :black, series[1:3])   # and the data theirs
     series = recipe(fc; markercolor = :red)
     @test all(s -> s.plotattributes[:seriescolor] == :red, series[1:3])
     @test series[1].plotattributes[:fillcolor] == :red              # the bands follow the dots
     @test colour(series, "Estimate") == [1]
     @test colour(recipe(CURR; seriescolor = :purple), "Estimate") == [:purple]
-    @test colour(recipe(CURR; seriescolor = :purple), "Forecast") == [3]
+    @test colour(recipe(CURR; seriescolor = :purple), "Forecast") == [:purple]
 end

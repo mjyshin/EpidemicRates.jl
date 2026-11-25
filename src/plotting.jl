@@ -1,7 +1,8 @@
 ## Plotting ##
 
-# Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate in colour 1 (or the `color` given) and
-# the Forecast in colour 3, and the data in black (or the `markercolor` given), its error bands in the same
+# Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate solid and the Forecast dotted (short dashes at its width), its bands
+# lighter, as observed and projected are drawn in weather, climate and central-bank fan charts, both in colour 1
+# (or the `color` given), and the data in black (or the `markercolor` given), its error bands in the same
 # colour as its dots. `intervals` gives the coverage levels of the central
 # intervals drawn as bands around the median (`true` the default levels, `()` or `0` the median only, `false`
 # neither), each with opacity 1/(number of levels + 1) so that they stack, and `samples` the number of
@@ -27,6 +28,9 @@ _alpha(levels) = 1 / (length(levels) + 1)
 # The user's `color` (an alias of `seriescolor`) is the Estimate's, so it is taken off the attributes that
 # every series inherits, where it would colour the data and the Forecast too. `markercolor` colours the data.
 _take_color!(d) = pop!(d, :seriescolor, 1)
+
+# The Forecast's bands, at this fraction of the Estimate's opacity: lighter, but as easy to read.
+const _FORECAST_FADE = 2 / 3
 
 # The levels of the data's error bands, or `nothing` for no data.
 _data_levels(data::Bool, lv) = data ? something(lv, Float64[]) : nothing
@@ -79,8 +83,10 @@ _DataPlot(t, mean, std, f, levels) = _DataPlot(collect(Float64, t), collect(Floa
 end
 
 # Draws × times trajectories `X` at times `t`: `k` of the draws as thin lines (spread evenly over the draws,
-# so over every chain), then the bands at the levels and the median, labelled `name`. With samples alone
-# the label goes on an empty series of full opacity, since a legend entry takes its series' opacity.
+# so over every chain), then the bands at the levels and the median, labelled `name`: solid for an Estimate,
+# dotted with lighter bands for a Forecast. The samples stay solid, since dots at their width are noise. With
+# samples alone the label goes on an empty series of full opacity, since a legend entry takes its series'
+# opacity.
 struct _Trajectories{C}
     t::Vector{Float64}
     X::Matrix{Float64}
@@ -88,7 +94,10 @@ struct _Trajectories{C}
     name::String
     levels::Union{Nothing, Vector{Float64}}
     k::Int
+    forecast::Bool
 end
+
+_linestyle(tr::_Trajectories) = tr.forecast ? :dot : :solid
 
 @recipe function f(tr::_Trajectories)
     t, X, k = tr.t, tr.X, tr.k
@@ -106,6 +115,7 @@ end
                 seriescolor := tr.color
                 label := tr.name
                 linealpha := 1
+                linestyle := _linestyle(tr)
                 [first(t)], [NaN]
             end
         end
@@ -118,7 +128,7 @@ end
                 label := ""
                 linewidth := 0
                 fillrange := [quantile(c, (1 + p) / 2) for c in eachcol(X)]
-                fillalpha --> _alpha(tr.levels)
+                fillalpha --> _alpha(tr.levels) * (tr.forecast ? _FORECAST_FADE : 1)
                 seriescolor := tr.color
                 t, [quantile(c, (1 - p) / 2) for c in eachcol(X)]
             end
@@ -126,6 +136,7 @@ end
         @series begin
             label := tr.name
             linewidth --> 3
+            linestyle := _linestyle(tr)
             seriescolor := tr.color
             t, [median(c) for c in eachcol(X)]
         end
@@ -171,14 +182,14 @@ end
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
     @series begin
-        _Trajectories(tg, _rates(post, tg, residual), c, "Estimate", lv, k)
+        _Trajectories(tg, _rates(post, tg, residual), c, "Estimate", lv, k, false)
     end
     if w isa CurrentWave
         h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
         fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
         @series begin
-            _Trajectories(fc.t, fc.growth_rate, 3, "Forecast", lv, k)
+            _Trajectories(fc.t, fc.growth_rate, c, "Forecast", lv, k, true)
         end
     end
 end
@@ -214,15 +225,15 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
         end
     end
     j = findlast(≤(_tend(fc.wave)), fc.t)
-    segments = isnothing(j) || j == 1 ? [(1:length(fc.t), 3, "Forecast")] :
-               [(1:j, c, "Estimate"), (j:length(fc.t), 3, "Forecast")]
+    segments = isnothing(j) || j == 1 ? [(1:length(fc.t), "Forecast", true)] :
+               [(1:j, "Estimate", false), (j:length(fc.t), "Forecast", true)]
     xguide --> "Time since wave start"
     yguide --> _GUIDES[target]
     legend --> :topright
-    for (idx, color, name) in segments
+    for (idx, name, forecast) in segments
         length(idx) < 2 && continue
         @series begin
-            _Trajectories(fc.t[idx], X[:, idx], color, name, lv, k)
+            _Trajectories(fc.t[idx], X[:, idx], c, name, lv, k, forecast)
         end
     end
 end
