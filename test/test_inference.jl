@@ -95,14 +95,15 @@ end
     @test prior.marginals.wave_size == fit(LogNormal, sizes)          # one size per wave
     @test !haskey(fit(IndependentPrior(), [sized[1]; PAST3_POSTS[2:3]]).marginals, :wave_size)
     @test haskey(EpiRates._with_wave(prior, CURR_PRIOR).marginals, :wave_size)
+    legacy = fit(IndependentPrior(; wave_size = false), sized)           # the model without the size
+    @test !haskey(legacy.marginals, :wave_size) && legacy.marginals == PRIOR3.marginals
+    @test !haskey(EpiRates._with_wave(legacy, CURR_PRIOR).marginals, :wave_size)
 
     # With an exact start level, the size enters as the density of the log size, logpdf(d, s) + log s.
     exact = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0)
     model = WaveModel(; SMALL..., prior)
     x = rand(Xoshiro(3), turing_model(model, exact))
-    unsized = WaveModel(; SMALL...,
-        prior = IndependentPrior(Base.structdiff(prior.marginals,
-            (; wave_size = nothing))))
+    unsized = WaveModel(; SMALL..., prior = legacy)
     r = returned(turing_model(model, exact), x)
     θ = EpiRates._draw(Xoshiro(1), model.amplitudes, r)
     s = cumulative_incidence(θ, duration(θ); anchor = (first(T30), exp(first(LOGX30))))

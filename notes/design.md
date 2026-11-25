@@ -95,7 +95,7 @@ Names are ASCII, and the paper's symbols go in docstrings:
 | (incidence peak, T_zero) | `incidence_peak` (one name for one meaning) |
 
 `legacy_*` and `sample_*` become `fit` on a `WaveModel`. The paper's model is `WaveModel(shape = 1)` with inflection-time
-parametrisation and `IndependentPrior(LogNormal)`.
+parametrisation and `IndependentPrior(; positive = LogNormal, wave_size = false)`.
 
 ## 3. Types (implemented in phase 1; see §12)
 
@@ -240,7 +240,7 @@ model = WaveModel(; settings...,
     sampler  = NUTS(0.8), ndraws = 2000, nchains = 4,
 )
 past  = fit.(model, waves.past)                         # broadcast: one WavePosterior per wave; T known
-prior = fit(IndependentPrior(LogNormal), past)          # pooled draws → marginals; keeps per-wave draws
+prior = fit(IndependentPrior(; positive = LogNormal), past)   # pooled draws → marginals; keeps per-wave draws
 post  = fit(WaveModel(model; prior = prior), waves.current)   # copy with the prior replaced (cf. remake)
 post  = fit(model, w; method = MAP())                   # point estimate via maximum_a_posteriori
 

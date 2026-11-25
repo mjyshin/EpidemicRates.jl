@@ -58,6 +58,8 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
     `CurrentWave` with `logincidence_mean` gets the factor logpdf(size) + log(size) (the density of the log
     size, without the Jacobian's pull to small waves). Its starting log incidence is sampled from the
     trend's uncertainty. Past waves and `DefaultPrior` are untouched.
+  - `IndependentPrior(; wave_size = false)` gives the model without it, as in the paper. The
+    default `true` is provisional, to be settled with the other defaults once the package is otherwise ready.
   - Evidence, from the French ER series with a smoother refitted at each analysis date:
     - Across waves 1–6, log size has an sd of 0.34 against 0.83 for the log start level, and they are
       uncorrelated.
