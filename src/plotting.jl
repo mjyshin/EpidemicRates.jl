@@ -4,7 +4,9 @@
 # colour 3 (colour 2 is left for held-out data). `intervals` gives the coverage levels of the central
 # intervals drawn as bands around the median (`true` the default levels, `()` or `0` the median only, `false`
 # neither), each with opacity 1/(number of levels + 1) so that they stack, and `samples` the number of
-# draws drawn as thin lines (`true` all, `false` none), with opacity 1/√samples. Plural, as Base's `dims` and
+# draws drawn as thin lines (`true` all, `false` none), with opacity 1/√samples. `data` draws the data as
+# dots over the intervals of their error: `true` at the levels of `intervals`, a level or levels of its
+# own, `()` or `0` the dots alone, `false` no data. Plural, as Base's `dims` and
 # SciML's `idxs`: one or several.
 
 # Not `levels`, which Plots reserves for contours and validates on every series.
@@ -20,6 +22,10 @@ function _levels(intervals)
 end
 
 _alpha(levels) = 1 / (length(levels) + 1)
+
+# The levels of the data's error bands, or `nothing` for no data.
+_data_levels(data::Bool, lv) = data ? something(lv, Float64[]) : nothing
+_data_levels(data, _) = _levels(data)
 
 function _nsamples(samples, n)
     samples isa Bool && return samples ? n : 0
@@ -130,7 +136,7 @@ end
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
 # end a draw would otherwise contribute a rate of zero. `residual = false` draws the four-phase wave r(t; θ)
 # alone, without the residual f.
-@recipe function f(post::WavePosterior; intervals = _INTERVALS, samples = false, npoints = 200,
+@recipe function f(post::WavePosterior; intervals = _INTERVALS, samples = false, data = true, npoints = 200,
         nextwave = _with_wave(post.model.prior, post), residual = true)
     w = post.wave
     lv = _levels(intervals)
@@ -138,8 +144,11 @@ end
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
     legend --> :topright
-    @series begin
-        _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, lv)
+    dl = _data_levels(data, lv)
+    if !isnothing(dl)
+        @series begin
+            _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, dl)
+        end
     end
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
@@ -157,6 +166,7 @@ end
 end
 
 function _forecast_data(fc, target, levels)
+    isnothing(levels) && return nothing
     w = fc.wave
     target === :growth_rate && return _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels)
     isnothing(w.logincidence_mean) && return nothing
@@ -172,16 +182,16 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
 # its log incidence.
 @recipe f(fc::WaveForecast) = (fc, :incidence)
 
-@recipe function f(fc::WaveForecast, target::Symbol; intervals = _INTERVALS, samples = false)
+@recipe function f(fc::WaveForecast, target::Symbol; intervals = _INTERVALS, samples = false, data = true)
     target in keys(_GUIDES) || throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
         :incidence, not :$target."))
     X = getproperty(fc, target)
     lv = _levels(intervals)
     k = _nsamples(samples, size(X, 1))
-    data = _forecast_data(fc, target, lv)
-    if !isnothing(data)
+    dp = _forecast_data(fc, target, _data_levels(data, lv))
+    if !isnothing(dp)
         @series begin
-            data
+            dp
         end
     end
     j = findlast(≤(_tend(fc.wave)), fc.t)

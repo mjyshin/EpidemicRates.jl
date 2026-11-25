@@ -73,5 +73,18 @@ end
     @test labels(recipe(fc; intervals = 0)) == labels(recipe(fc; intervals = 0.0)) == labels(recipe(fc; intervals = ()))   # zero width
     @test labels(recipe(fc; intervals = [0, 0.9])) == labels(recipe(fc; intervals = 0.9))
     @test_throws DomainError recipe(fc; intervals = -0.1)
+
+    # data: true at the levels of intervals, its own levels, () or 0 the dots alone, false none.
+    @test labels(recipe(fc; data = false)) == ["", "", "Estimate", "", "", "Forecast"]
+    @test labels(recipe(fc; data = ())) == labels(recipe(fc; data = 0)) ==
+          ["Data", "", "", "Estimate", "", "", "Forecast"]
+    own = recipe(fc; data = 0.9)
+    @test labels(own) == ["", "Data", "", "", "Estimate", "", "", "Forecast"]
+    @test own[1].plotattributes[:fillrange] ≈ exp.(LOGX30 .+ z90 .* fc.wave.logincidence_std)
+    @test labels(recipe(fc; intervals = 0.9)) == ["", "Data", "", "Estimate", "", "Forecast"]   # data follow
+    @test labels(recipe(fc; intervals = false, data = [0.5, 0.9])) == ["", "", "Data"]
+    @test labels(recipe(fc; intervals = false, samples = 5, data = false)) == ["Estimate", "Forecast"]
+    @test labels(recipe(CURR; data = false)) == ["", "", "Estimate", "", "", "Forecast"]
+    @test_throws DomainError recipe(fc; data = 1.5)
     @test labels(recipe(CURR; samples = 10, intervals = ())) == ["Data", "", "Estimate", "", "Forecast"]
 end
