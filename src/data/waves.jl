@@ -38,11 +38,14 @@ struct PastWave{S} <: AbstractWave
     T::Float64
     start::S
     i::UnitRange{Int}
-    function PastWave(r, t; T::Real, growth_rate_std = 0, growth_rate_bias = 0, logincidence_mean = nothing,
+    function PastWave(r, t; T::Real, growth_rate_std = 0,
+            growth_rate_bias = 0, logincidence_mean = nothing,
             logincidence_std = 0, start = 0.0, i = 1:length(r))
-        c = _check_series(t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
+        c = _check_series(
+            t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
         T > 0 || throw(DomainError(T, "the duration T must be positive."))
-        last(c[1]) ≤ T || throw(ArgumentError("times must lie in [0, T]; last(t) = $(last(c[1])) > T = $T."))
+        last(c[1]) ≤ T ||
+            throw(ArgumentError("times must lie in [0, T]; last(t) = $(last(c[1])) > T = $T."))
         return new{typeof(start)}(c[1:6]..., T, start, c[7])
     end
 end
@@ -66,10 +69,13 @@ struct CurrentWave{S} <: AbstractWave
     tlast::Float64
     start::S
     i::UnitRange{Int}
-    function CurrentWave(r, t; tlast::Real = last(t), growth_rate_std = 0, growth_rate_bias = 0,
+    function CurrentWave(
+            r, t; tlast::Real = last(t), growth_rate_std = 0, growth_rate_bias = 0,
             logincidence_mean = nothing, logincidence_std = 0, start = 0.0, i = 1:length(r))
-        c = _check_series(t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
-        last(c[1]) ≤ tlast || throw(ArgumentError("tlast = $tlast precedes the last time $(last(c[1]))."))
+        c = _check_series(
+            t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
+        last(c[1]) ≤ tlast ||
+            throw(ArgumentError("tlast = $tlast precedes the last time $(last(c[1]))."))
         return new{typeof(start)}(c[1:6]..., tlast, start, c[7])
     end
 end
@@ -82,22 +88,27 @@ Copy the wave `w` with the given keywords replaced (`growth_rate_std`, `growth_r
 `logincidence_mean`, `logincidence_std`), e.g.
 `CurrentWave(waves.current; growth_rate_std = σ[waves.current.i])` for `waves = segment(r)`.
 """
-function PastWave(w::PastWave; growth_rate_std = w.growth_rate_std, growth_rate_bias = w.growth_rate_bias,
+function PastWave(w::PastWave; growth_rate_std = w.growth_rate_std,
+        growth_rate_bias = w.growth_rate_bias,
         logincidence_mean = w.logincidence_mean, logincidence_std = w.logincidence_std)
-    return PastWave(w.growth_rate_mean, w.t; T = w.T, growth_rate_std, growth_rate_bias, logincidence_mean,
+    return PastWave(w.growth_rate_mean, w.t; T = w.T, growth_rate_std,
+        growth_rate_bias, logincidence_mean,
         logincidence_std, start = w.start, i = w.i)
 end
 function CurrentWave(w::CurrentWave; growth_rate_std = w.growth_rate_std,
         growth_rate_bias = w.growth_rate_bias, logincidence_mean = w.logincidence_mean,
         logincidence_std = w.logincidence_std)
-    return CurrentWave(w.growth_rate_mean, w.t; tlast = w.tlast, growth_rate_std, growth_rate_bias,
+    return CurrentWave(
+        w.growth_rate_mean, w.t; tlast = w.tlast, growth_rate_std, growth_rate_bias,
         logincidence_mean, logincidence_std, start = w.start, i = w.i)
 end
 
-function _check_series(t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
+function _check_series(
+        t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
     n = length(t)
     n > 0 || throw(ArgumentError("a wave needs at least one observation."))
-    length(r) == n || throw(DimensionMismatch("t has $n entries and the growth rates $(length(r))."))
+    length(r) == n ||
+        throw(DimensionMismatch("t has $n entries and the growth rates $(length(r))."))
     issorted(t) || throw(ArgumentError("times must be sorted."))
     first(t) ≥ 0 || throw(ArgumentError("times are on the wave clock and must be ≥ 0."))
     length(i) == n || throw(DimensionMismatch("i has $(length(i)) entries; expected $n."))
@@ -106,8 +117,9 @@ function _check_series(t, r, growth_rate_std, growth_rate_bias, logincidence_mea
     logincidence_mean = isnothing(logincidence_mean) ? nothing :
                         _fill(logincidence_mean, n, :logincidence_mean)
     logincidence_std = _nonnegative(_fill(logincidence_std, n, :logincidence_std), :logincidence_std)
-    return collect(Float64, t), collect(Float64, r), growth_rate_std, growth_rate_bias, logincidence_mean,
-        logincidence_std, UnitRange{Int}(i)
+    return collect(Float64, t),
+    collect(Float64, r), growth_rate_std, growth_rate_bias, logincidence_mean,
+    logincidence_std, UnitRange{Int}(i)
 end
 
 function _nonnegative(x, name)
@@ -117,7 +129,8 @@ end
 
 _fill(x::Real, n, _) = fill(Float64(x), n)
 function _fill(x::AbstractVector, n, name)
-    length(x) == n || throw(DimensionMismatch("$name has $(length(x)) entries; expected $n."))
+    length(x) == n ||
+        throw(DimensionMismatch("$name has $(length(x)) entries; expected $n."))
     return collect(Float64, x)
 end
 
@@ -128,5 +141,6 @@ function Base.show(io::IO, w::PastWave)
     print(io, "PastWave(", length(w), " rates, T = ", w.T, ", start = ", w.start, ")")
 end
 function Base.show(io::IO, w::CurrentWave)
-    print(io, "CurrentWave(", length(w), " rates, tlast = ", w.tlast, ", start = ", w.start, ")")
+    print(io, "CurrentWave(", length(w), " rates, tlast = ",
+        w.tlast, ", start = ", w.start, ")")
 end

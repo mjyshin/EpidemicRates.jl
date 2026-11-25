@@ -38,7 +38,8 @@ _data_levels(data, _) = _levels(data)
 
 function _nsamples(samples, n)
     samples isa Bool && return samples ? n : 0
-    0 ≤ samples ≤ n || throw(ArgumentError("samples = $samples is outside 0:$n, the number of draws."))
+    0 ≤ samples ≤ n ||
+        throw(ArgumentError("samples = $samples is outside 0:$n, the number of draws."))
     return Int(samples)
 end
 
@@ -52,8 +53,10 @@ struct _DataPlot{F}
     f::F
     levels::Vector{Float64}
 end
-_DataPlot(t, mean, std, f, levels) = _DataPlot(collect(Float64, t), collect(Float64, mean),
-    collect(Float64, std), f, isnothing(levels) ? Float64[] : levels)
+function _DataPlot(t, mean, std, f, levels)
+    _DataPlot(collect(Float64, t), collect(Float64, mean),
+        collect(Float64, std), f, isnothing(levels) ? Float64[] : levels)
+end
 
 @recipe function f(d::_DataPlot)
     c = get(plotattributes, :markercolor, :black)
@@ -109,7 +112,8 @@ _fade(tr::_Trajectories) = tr.forecast ? _FORECAST_FADE : 1
             linewidth --> 0.5
             linealpha --> _fade(tr) / sqrt(length(rows))
             label := ""
-            repeat([t; NaN], length(rows)), vec([permutedims(X[rows, :]); fill(NaN, 1, length(rows))])
+            repeat([t; NaN], length(rows)),
+            vec([permutedims(X[rows, :]); fill(NaN, 1, length(rows))])
         end
         if isnothing(tr.levels)
             @series begin
@@ -152,8 +156,10 @@ function _rates(post, t, residual)
 end
 
 # The times at which to draw the estimate: a fine grid, or the observations for white noise.
-_estimate_times(r, w, tend, npoints, residual) =
-    residual && r isa WhiteResidual ? w.t[w.t .≤ tend] : collect(range(0, tend; length = npoints))
+function _estimate_times(r, w, tend, npoints, residual)
+    residual && r isa WhiteResidual ? w.t[w.t .≤ tend] :
+    collect(range(0, tend; length = npoints))
+end
 
 # The horizons of a plotted forecast: the observations' step for white noise, which has no meaning between
 # them, and a fine grid otherwise.
@@ -165,7 +171,8 @@ end
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
 # end a draw would otherwise contribute a rate of zero. `residual = false` draws the four-phase wave r(t; θ)
 # alone, without the residual f.
-@recipe function f(post::WavePosterior; intervals = _INTERVALS, samples = false, data = true, npoints = 200,
+@recipe function f(post::WavePosterior; intervals = _INTERVALS,
+        samples = false, data = true, npoints = 200,
         nextwave = _with_wave(post.model.prior, post), residual = true)
     w = post.wave
     lv = _levels(intervals)
@@ -186,7 +193,8 @@ end
         _Trajectories(tg, _rates(post, tg, residual), c, "Estimate", lv, k, false)
     end
     if w isa CurrentWave
-        h = _forecast_horizons(post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
+        h = _forecast_horizons(
+            post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
         fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
         @series begin
@@ -198,13 +206,15 @@ end
 function _forecast_data(fc, target, levels)
     isnothing(levels) && return nothing
     w = fc.wave
-    target === :growth_rate && return _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels)
+    target === :growth_rate &&
+        return _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels)
     isnothing(w.logincidence_mean) && return nothing
     f = target === :incidence ? exp : identity
     return _DataPlot(w.t, w.logincidence_mean, w.logincidence_std, f, levels)
 end
 
-const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", incidence = "Incidence")
+const _GUIDES = (
+    growth_rate = "Growth rate", logincidence = "Log incidence", incidence = "Incidence")
 
 # `plot(fc)` draws the incidence and `plot(fc, :growth_rate)` or `plot(fc, :logincidence)` the others.
 # Split at the last observation: an Estimate where a forecast that starts earlier overlaps the data, and
@@ -212,8 +222,10 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
 # its log incidence.
 @recipe f(fc::WaveForecast) = (fc, :incidence)
 
-@recipe function f(fc::WaveForecast, target::Symbol; intervals = _INTERVALS, samples = false, data = true)
-    target in keys(_GUIDES) || throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
+@recipe function f(fc::WaveForecast, target::Symbol;
+        intervals = _INTERVALS, samples = false, data = true)
+    target in keys(_GUIDES) ||
+        throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
         :incidence, not :$target."))
     X = getproperty(fc, target)
     lv = _levels(intervals)

@@ -47,7 +47,8 @@ end
     T_zero ~ truncated(p.T_zero; lower = lo_zero, upper = T)
     lo_trough = _below(T_zero, T)
     T_trough ~ truncated(p.T_trough; lower = lo_trough, upper = T)
-    @addlogprob! (; logprior = logdiffcdf(p.T_zero, T, lo_zero) + logdiffcdf(p.T_trough, T, lo_trough),
+    @addlogprob! (;
+        logprior = logdiffcdf(p.T_zero, T, lo_zero) + logdiffcdf(p.T_trough, T, lo_trough),
         loglikelihood = logpdf(p.T, T))
     return (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)
 end
@@ -100,14 +101,16 @@ function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, ::Nothing)
     ϵ² = ϵ^2
     return sum(eachindex(w.t)) do i
         v = ϵ² + w.growth_rate_std[i]^2
-        e = w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+        e = w.growth_rate_mean[i] - w.growth_rate_bias[i] -
+            _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
         -(e^2 / v + log(2π * v)) / 2
     end
 end
 
 function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, S::_Spectral)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
-    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] -
+         _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
     return _logdensity(S, e, ϵ)
 end
@@ -120,7 +123,8 @@ end
 
 function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, l, S::_Kalman)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
-    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] -
+         _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
     return _kalman_logdensity(S.kernel, w.t, e, S.d, ϵ, l)
 end

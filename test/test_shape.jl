@@ -10,7 +10,8 @@ function paper_rate(t, A_p, A_t, T_p, T_z, T_tr, T)
     return -A_t * cos(π / 2 * (t - T_tr) / (T - T_tr))
 end
 
-const θ0 = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54,
+const θ0 = WaveParams(;
+    A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54,
     T = 65)
 
 @testset "parameters" begin
@@ -90,7 +91,8 @@ end
 
 @testset "logincidence is the closed-form integral" begin
     for κ in (-1.0, -0.6, 0.0, 0.4, 1.0)
-        θ = WaveParams(; A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
+        θ = WaveParams(;
+            A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
             T = 80, κ)
         for t in (0.0, 5.0, 10.0, 22.0, 30.0, 40.0, 45.0, 60.0, 80.0, 95.0)
             exact, _ = quadgk(s -> growth_rate(θ, s), 0, t; rtol = 1e-12)

@@ -34,14 +34,19 @@ struct WavePosterior{M, W <: AbstractWave, C, R <: NamedTuple}
     shape_weights::Union{Nothing, Vector{Float64}}
 end
 
-Base.propertynames(::WavePosterior, private::Bool = false) =
+function Base.propertynames(::WavePosterior, private::Bool = false)
     private ? fieldnames(WavePosterior) : Base.front(fieldnames(WavePosterior))
+end
 
 # The amplitude and lengthscale of each draw (the lengthscale `nothing` for a white residual).
 _ϵ(post) = map(p -> p.ϵ, post.residual_params)
-_l(post) = :l in fieldnames(eltype(post.residual_params)) ? map(p -> p.l, post.residual_params) : nothing
+function _l(post)
+    :l in fieldnames(eltype(post.residual_params)) ? map(p -> p.l, post.residual_params) :
+    nothing
+end
 
-const _QUANTITIES = (:A_peak, :A_trough, _INFLECTIONS..., _DURATIONS..., :rise, :fall, :κ, :ϵ)
+const _QUANTITIES = (
+    :A_peak, :A_trough, _INFLECTIONS..., _DURATIONS..., :rise, :fall, :κ, :ϵ)
 
 """
     keys(post::WavePosterior)
@@ -70,7 +75,8 @@ end
 
 function _draw_at(post::WavePosterior, i)
     θ = post.wave_params[i]
-    wave = (map(k -> _quantity(θ, k), Base.front(_QUANTITIES))..., post.residual_params[i].ϵ)
+    wave = (
+        map(k -> _quantity(θ, k), Base.front(_QUANTITIES))..., post.residual_params[i].ϵ)
     :l in keys(post) || return NamedTuple{_QUANTITIES}(wave)
     return NamedTuple{(_QUANTITIES..., :l)}((wave..., post.residual_params[i].l))
 end
@@ -103,8 +109,9 @@ function Random.rand(rng::AbstractRNG, sp::Random.SamplerTrivial{<:WavePosterior
     post = sp[]
     return _draw_at(post, rand(rng, eachindex(post.wave_params)))
 end
-Base.eltype(::Type{<:WavePosterior{M}}) where {M} =
+function Base.eltype(::Type{<:WavePosterior{M}}) where {M}
     NamedTuple{_quantities(M), NTuple{length(_quantities(M)), Float64}}
+end
 
 """
     rhat(post::WavePosterior; kwargs...)
@@ -137,7 +144,8 @@ function StatsBase.summarystats(post::WavePosterior; quantiles = (0.05, 0.5, 0.9
     xs = map(k -> vec(post[k]), keys(post))
     qs = NamedTuple{Tuple(Symbol("q", _percent(p)) for p in quantiles)}(
         Tuple([quantile(x, p) for x in xs] for p in quantiles))
-    return (; name = collect(keys(post)), mean = collect(map(mean, xs)), std = collect(map(std, xs)),
+    return (; name = collect(keys(post)), mean = collect(map(mean, xs)),
+        std = collect(map(std, xs)),
         qs..., ess = collect(values(ess(post))), rhat = collect(values(rhat(post))))
 end
 
@@ -154,12 +162,14 @@ shape_weights(post::WavePosterior) = post.shape_weights
 function Base.show(io::IO, ::MIME"text/plain", post::WavePosterior)
     t = summarystats(post)
     println(io, "WavePosterior of ", post.wave)
-    println(io, "  ", length(post), " draws (", post.stats.nchains, " chains), retcode :", post.retcode,
+    println(io, "  ", length(post), " draws (", post.stats.nchains,
+        " chains), retcode :", post.retcode,
         ", divergences ", post.stats.divergences)
     cell(x) = isnan(x) ? "—" : string(round(x; sigdigits = 4))
     rows = [(string(":", k), cell(t.q50[i]), cell(t.q5[i]), cell(t.q95[i]),
-        isnan(t.ess[i]) ? "—" : string(round(Int, t.ess[i])), isnan(t.rhat[i]) ? "—" :
-                                                                string(round(t.rhat[i]; digits = 3)))
+                isnan(t.ess[i]) ? "—" : string(round(Int, t.ess[i])), isnan(t.rhat[i]) ?
+                                                                      "—" :
+                                                                      string(round(t.rhat[i]; digits = 3)))
             for (i, k) in enumerate(t.name)]
     header = ("post[…]", "median", "5%", "95%", "ESS", "R-hat")
     widths = [maximum(length, [header[j]; [r[j] for r in rows]]) for j in 1:6]

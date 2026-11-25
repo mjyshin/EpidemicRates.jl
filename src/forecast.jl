@@ -38,8 +38,10 @@ function Base.getproperty(fc::WaveForecast, name::Symbol)
     return getfield(fc, name)
 end
 
-Base.propertynames(::WaveForecast, private::Bool = false) =
-    (Base.front(fieldnames(WaveForecast))..., :incidence, :incidence_peak, (private ? (:draw_peaks,) : ())...)
+function Base.propertynames(::WaveForecast, private::Bool = false)
+    (Base.front(fieldnames(WaveForecast))..., :incidence,
+        :incidence_peak, (private ? (:draw_peaks,) : ())...)
+end
 
 """
     mean(fc::WaveForecast)
@@ -60,7 +62,8 @@ function Statistics.quantile(fc::WaveForecast, p)
 end
 
 function _summarise_draws(f, fc; matrix = false)
-    over(X) = matrix ? permutedims(reduce(hcat, [f(c) for c in eachcol(X)])) : [f(c) for c in eachcol(X)]
+    over(X) = matrix ? permutedims(reduce(hcat, [f(c) for c in eachcol(X)])) :
+              [f(c) for c in eachcol(X)]
     return (growth_rate = over(fc.growth_rate), logincidence = over(fc.logincidence),
         incidence = over(fc.incidence))
 end
@@ -94,7 +97,8 @@ pull of the most recent oscillations. Each draw sets the log incidence there to 
   the log incidence (independent noise for a [`WhiteResidual`](@ref), a smooth path for a
   [`GPResidual`](@ref)); `false` forecasts the four-phase wave alone.
 """
-function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::AbstractVector{<:Real};
+function StatsAPI.predict(
+        post::WavePosterior{<:Any, <:CurrentWave}, h::AbstractVector{<:Real};
         logincidence_mean = post.wave.logincidence_mean, logincidence_std = post.wave.logincidence_std,
         nextwave = _with_wave(post.model.prior, post), residual::Bool = true,
         rng::AbstractRNG = Random.default_rng())
@@ -106,7 +110,8 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Abstract
     return _forecast(post, t, w.tlast + min(minimum(h), 0.0), w; h, nextwave, residual, rng)
 end
 
-function StatsAPI.predict(post::WavePosterior; logincidence_mean = post.wave.logincidence_mean,
+function StatsAPI.predict(
+        post::WavePosterior; logincidence_mean = post.wave.logincidence_mean,
         logincidence_std = post.wave.logincidence_std, residual::Bool = true,
         rng::AbstractRNG = Random.default_rng())
     w = _with_logincidence(post.wave, logincidence_mean, logincidence_std)
@@ -115,7 +120,8 @@ end
 
 # The wave with the log incidence to start from: the current wave's aligned to its end, a past wave's its own.
 function _with_logincidence(w, x, s)
-    isnothing(x) && throw(ArgumentError("no log incidence to start from; give logincidence_mean (and \
+    isnothing(x) &&
+        throw(ArgumentError("no log incidence to start from; give logincidence_mean (and \
         logincidence_std) to segment, PastWave/CurrentWave or predict."))
     return _with_logincidence_aligned(w, x, s)
 end
@@ -126,7 +132,8 @@ function _with_logincidence_aligned(w::CurrentWave, x, s)
 end
 function _with_logincidence_aligned(w::PastWave, x, s)
     for (v, name) in ((x, :logincidence_mean), (s, :logincidence_std))
-        v isa AbstractVector && length(v) != length(w) && throw(DimensionMismatch("$name has \
+        v isa AbstractVector && length(v) != length(w) &&
+            throw(DimensionMismatch("$name has \
             $(length(v)) entries and the wave $(length(w)); give the wave's slice, as $name[post.wave.i]."))
     end
     return PastWave(w; logincidence_mean = x, logincidence_std = s)
@@ -174,7 +181,9 @@ function _forecast(post, t, ta, w = post.wave; h = t .- _tend(w), nextwave, resi
     return WaveForecast(post, w, h, t, ta, nextwaves, rate, logx, peaks)
 end
 
-_mean_rate(θ, ν, s) = growth_rate(θ, s) + sum(((a, η),) -> growth_rate(η, s - a), ν; init = 0.0)
+function _mean_rate(θ, ν, s)
+    growth_rate(θ, s) + sum(((a, η),) -> growth_rate(η, s - a), ν; init = 0.0)
+end
 function _mean_logincidence(θ, ν, s)
     return logincidence(θ, s) + sum(((a, η),) -> logincidence(η, s - a), ν; init = 0.0)
 end
@@ -183,10 +192,13 @@ end
 # integrate it, the step of the observations for white noise and finer for a short lengthscale.
 _step(w) = length(w.t) > 1 ? median(diff(w.t)) : 1.0
 _grid(::WhiteResidual, post, ta, t) = _gridded(_step(post.wave), ta, t)
-_grid(::GPResidual, post, ta, t) = _gridded(min(_step(post.wave), quantile(vec(_l(post)), 0.05) / 4), ta, t)
+function _grid(::GPResidual, post, ta, t)
+    _gridded(min(_step(post.wave), quantile(vec(_l(post)), 0.05) / 4), ta, t)
+end
 function _gridded(δ, ta, t)
     tmax = maximum(t)
-    return sort!(unique!([collect(range(ta, tmax; length = ceil(Int, (tmax - ta) / δ) + 1)); t]))
+    return sort!(unique!([collect(range(ta, tmax; length = ceil(Int, (tmax - ta) / δ) + 1));
+                          t]))
 end
 
 # The incidence peak of a trajectory: its highest point on the grid within the current wave, unless that
@@ -198,7 +210,8 @@ function _trajectory_peak(θ, g, r, lx)
     k = argmax(view(lx, 1:K))
     if k == length(g)
         tz = inflections(θ).T_zero
-        tz > last(g) && return (tz, last(lx) + logincidence(θ, tz) - logincidence(θ, last(g)))
+        tz > last(g) &&
+            return (tz, last(lx) + logincidence(θ, tz) - logincidence(θ, last(g)))
         return (NaN, -Inf)
     end
     k == 1 && return (NaN, -Inf)
@@ -210,7 +223,8 @@ end
 # The value at the start `ta` of a series at the wave's times, interpolated linearly; a number is the value.
 _at(x::Real, _, _) = Float64(x)
 function _at(x::AbstractVector, w, ta)
-    first(w.t) ≤ ta || throw(DomainError(ta, "the forecast starts at $ta, before the first observation \
+    first(w.t) ≤ ta ||
+        throw(DomainError(ta, "the forecast starts at $ta, before the first observation \
         $(first(w.t)) of the log incidence."))
     i = clamp(searchsortedlast(w.t, ta), 1, max(1, length(w.t) - 1))
     i == length(w.t) && return x[i]
@@ -284,10 +298,12 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", fc::WaveForecast)
     println(io, "WaveForecast of ", fc.posterior.wave)
-    print(io, "  ", size(fc.growth_rate, 1), " draws at ", length(fc.h), " horizons ", first(fc.h), "…",
+    print(io, "  ", size(fc.growth_rate, 1), " draws at ",
+        length(fc.h), " horizons ", first(fc.h), "…",
         last(fc.h))
-    any(!isempty, fc.nextwaves) && print(io, "; next waves per draw ", minimum(length, fc.nextwaves), "…",
-        maximum(length, fc.nextwaves))
+    any(!isempty, fc.nextwaves) &&
+        print(io, "; next waves per draw ", minimum(length, fc.nextwaves), "…",
+            maximum(length, fc.nextwaves))
     println(io)
     println(io, "  trajectories (draws × times): growth_rate, logincidence, incidence; also incidence_peak")
     print(io, "  fields: posterior, wave, h, t, anchor, nextwaves")

@@ -38,7 +38,8 @@ struct GPResidual{K} <: AbstractResidual
     l::Union{Nothing, Float64}
     function GPResidual(kernel::Kernel = Matern52Kernel(); l::Union{Nothing, Real} = nothing)
         isnothing(l) || l > 0 || throw(DomainError(l, "l must be positive."))
-        isnothing(l) && !_has_statespace(kernel) && throw(ArgumentError("a sampled lengthscale needs a \
+        isnothing(l) && !_has_statespace(kernel) &&
+            throw(ArgumentError("a sampled lengthscale needs a \
             Matérn kernel of order 1/2, 3/2 or 5/2; give l to fix it for $kernel."))
         return new{typeof(kernel)}(kernel, l)
     end
@@ -47,7 +48,9 @@ end
 # Whether the lengthscale is sampled in a fit.
 _sampled_l(r) = r isa GPResidual && isnothing(r.l)
 
-Base.show(io::IO, r::GPResidual) = print(io, "GPResidual(", r.kernel, "; l = ", _round(r.l), ")")
+function Base.show(io::IO, r::GPResidual)
+    print(io, "GPResidual(", r.kernel, "; l = ", _round(r.l), ")")
+end
 _round(::Nothing) = nothing
 _round(x) = round(x; sigdigits = 4)
 
@@ -56,7 +59,9 @@ _kernel(::WhiteResidual) = WhiteKernel()
 _kernel(r::GPResidual) = with_lengthscale(r.kernel, r.l)
 
 # The variance of the real-time error, with a floor relative to the rates so that it can be inverted.
-_error_variance(w) = w.growth_rate_std .^ 2 .+ 1e-12 * max(maximum(abs2, w.growth_rate_mean), eps())
+function _error_variance(w)
+    w.growth_rate_std .^ 2 .+ 1e-12 * max(maximum(abs2, w.growth_rate_mean), eps())
+end
 
 # The covariance `ϵ² K + D` of a wave's residuals, `D` the real-time error variance, through the
 # eigenvectors `Q` and eigenvalues `λ` of `D^(-1/2) K D^(-1/2)`: it is `D^(1/2) Q (ϵ² Λ + I) Qᵀ D^(1/2)` for
@@ -109,7 +114,9 @@ function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Not
     return GPResidual(r.kernel; l = exp(only(Optim.minimizer(opt))))
 end
 
-_residuals(w::AbstractWave, θ::WaveParams) = w.growth_rate_mean .- w.growth_rate_bias .- growth_rate.(θ, w.t)
+function _residuals(w::AbstractWave, θ::WaveParams)
+    w.growth_rate_mean .- w.growth_rate_bias .- growth_rate.(θ, w.t)
+end
 
 # Draws of the residual at times `g`, conditioned for each posterior draw on its residuals and its amplitude
 # (and lengthscale): by forward filtering and backward sampling if the lengthscale is sampled, and otherwise

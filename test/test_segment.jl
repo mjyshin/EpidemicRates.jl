@@ -1,14 +1,18 @@
 # Three waves on the index grid, starting at fractional indices, after the end of an earlier wave.
 # r has a kink at each start, so the linear interpolation of a crossing is off by up to ~0.06 steps.
-const waves3 = [WaveParams(; A_peak = 0.05, A_trough = 0.04, T_peak = 20, T_zero = 38, T_trough = 52,
-                    T = 64.4),
-    WaveParams(; A_peak = 0.06, A_trough = 0.05, T_peak = 18, T_zero = 35, T_trough = 50, T = 70.2),
-    WaveParams(; A_peak = 0.04, A_trough = 0.04, T_peak = 22, T_zero = 40, T_trough = 55, T = 80)]
+const waves3 = [
+    WaveParams(; A_peak = 0.05, A_trough = 0.04, T_peak = 20, T_zero = 38, T_trough = 52,
+        T = 64.4),
+    WaveParams(;
+        A_peak = 0.06, A_trough = 0.05, T_peak = 18, T_zero = 35, T_trough = 50, T = 70.2),
+    WaveParams(;
+        A_peak = 0.04, A_trough = 0.04, T_peak = 22, T_zero = 40, T_trough = 55, T = 80)]
 const starts3 = cumsum([10.3, duration(waves3[1]), duration(waves3[2])])
 
 function series(n)
     return map(1:n) do x
-        x < starts3[1] && return growth_rate(waves3[1], duration(waves3[1]) - (starts3[1] - x))
+        x < starts3[1] &&
+            return growth_rate(waves3[1], duration(waves3[1]) - (starts3[1] - x))
         k = findlast(≤(x), starts3)
         growth_rate(waves3[k], x - starts3[k])
     end
@@ -76,25 +80,31 @@ end
     r = series(181)
     x = cumsum(r)
     waves = segment(r; logincidence_mean = x, logincidence_std = [0.01, 0.02])
-    @test waves.past[2].logincidence_mean == x[75:144] && waves.current.logincidence_mean == x[145:181]
+    @test waves.past[2].logincidence_mean == x[75:144] &&
+          waves.current.logincidence_mean == x[145:181]
     @test waves.current.logincidence_std[(end - 1):end] == [0.01, 0.02]
     @test all(==(0.01), waves.past[1].logincidence_std)
-    @test isnothing(segment(r).current.logincidence_mean) && all(iszero, segment(r).current.logincidence_std)
+    @test isnothing(segment(r).current.logincidence_mean) &&
+          all(iszero, segment(r).current.logincidence_std)
     @test_throws DimensionMismatch segment(r; logincidence_mean = x[2:end])
     @test_throws DimensionMismatch segment(r; logincidence_mean = x, logincidence_std = zeros(182))
     @test_throws DomainError CurrentWave([0.1, 0.2], [0, 1]; logincidence_mean = [1, 2], logincidence_std = -1)
     w = CurrentWave(waves.current; logincidence_std = 0.05)
-    @test w.logincidence_mean == waves.current.logincidence_mean && all(==(0.05), w.logincidence_std)
+    @test w.logincidence_mean == waves.current.logincidence_mean &&
+          all(==(0.05), w.logincidence_std)
 end
 
 @testset "revision error is replaced afterwards" begin
     waves = segment(series(181))
     s = collect(range(0.001, 0.01; length = 181))
     w = CurrentWave(waves.current; growth_rate_std = s[waves.current.i])
-    @test w.growth_rate_std == s[145:181] && w.growth_rate_mean == waves.current.growth_rate_mean && w.tlast == waves.current.tlast
+    @test w.growth_rate_std == s[145:181] &&
+          w.growth_rate_mean == waves.current.growth_rate_mean &&
+          w.tlast == waves.current.tlast
     @test w.i == waves.current.i && PastWave(waves.past[1]; growth_rate_bias = 0).i == 11:74
     c = PastWave(waves.past[1]; growth_rate_bias = 0.001)
-    @test all(==(0.001), c.growth_rate_bias) && c.T == waves.past[1].T && c.start == waves.past[1].start
+    @test all(==(0.001), c.growth_rate_bias) && c.T == waves.past[1].T &&
+          c.start == waves.past[1].start
     @test_throws DimensionMismatch CurrentWave(waves.current; growth_rate_std = s)
 end
 

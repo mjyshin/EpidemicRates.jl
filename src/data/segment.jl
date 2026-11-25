@@ -48,17 +48,20 @@ last; observations before the first start are dropped.
   the integral of the rates.
 - `starts`: the wave starts themselves, in the units of `t`, in place of the zero crossings.
 """
-function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length(r); growth_rate_std = 0,
+function segment(r::AbstractVector{<:Real},
+        t::AbstractVector{<:Real} = 1:length(r); growth_rate_std = 0,
         logincidence_mean = nothing, logincidence_std = 0, min_duration::Real = 0, starts = nothing)
     n = length(r)
     n ≥ 2 || throw(ArgumentError("a series needs at least two observations."))
     length(t) == n || throw(DimensionMismatch("t has $(length(t)) entries and r has $n."))
     issorted(t; lt = ≤) || throw(ArgumentError("times must be strictly increasing."))
-    min_duration ≥ 0 || throw(DomainError(min_duration, "min_duration must be non-negative."))
+    min_duration ≥ 0 ||
+        throw(DomainError(min_duration, "min_duration must be non-negative."))
     t, r = collect(Float64, t), collect(Float64, r)
     σ = _align_end(growth_rate_std, n, :growth_rate_std)
-    isnothing(logincidence_mean) || length(logincidence_mean) == n || throw(DimensionMismatch(
-        "logincidence_mean has $(length(logincidence_mean)) entries and the growth rates $n."))
+    isnothing(logincidence_mean) || length(logincidence_mean) == n ||
+        throw(DimensionMismatch(
+            "logincidence_mean has $(length(logincidence_mean)) entries and the growth rates $n."))
     x = isnothing(logincidence_mean) ? nothing : collect(Float64, logincidence_mean)
     s_x = _align_end(logincidence_std, n, :logincidence_std)
     slice(v, i) = isnothing(v) ? nothing : v[i]
@@ -71,14 +74,16 @@ function segment(r::AbstractVector{<:Real}, t::AbstractVector{<:Real} = 1:length
     end
     isempty(s) && throw(ArgumentError("no wave start found in the series."))
     first_index = [searchsortedfirst(t, x) for x in s]
-    indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n) for k in eachindex(s)]
+    indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n)
+               for k in eachindex(s)]
     past = map(1:(length(s) - 1)) do k
         i = indices[k]
         PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], growth_rate_std = σ[i],
             logincidence_mean = slice(x, i), logincidence_std = s_x[i], start = s[k], i)
     end
     i = last(indices)
-    current = CurrentWave(r[i], t[i] .- last(s); tlast = last(t) - last(s), growth_rate_std = σ[i],
+    current = CurrentWave(
+        r[i], t[i] .- last(s); tlast = last(t) - last(s), growth_rate_std = σ[i],
         logincidence_mean = slice(x, i), logincidence_std = s_x[i], start = last(s), i)
     return Waves(past, current, s)
 end

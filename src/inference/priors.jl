@@ -30,7 +30,8 @@ end
 function marginals(p::DefaultPrior, m::WaveModel, w::AbstractWave)
     lo, hi = extrema(w.growth_rate_mean)
     a = (hi - lo) / 2
-    a > 0 || throw(ArgumentError("the rates are constant, so they cannot scale DefaultPrior."))
+    a > 0 ||
+        throw(ArgumentError("the rates are constant, so they cannot scale DefaultPrior."))
     D = _durationscale(p, w)
     ln(m) = LogNormal(log(m), p.spread)
     amps = _default_amplitudes(m.amplitudes, a, D, ln)
@@ -42,7 +43,9 @@ end
 _default_amplitudes(::Amplitudes, a, _, ln) = (A_peak = ln(a), A_trough = ln(a))
 _default_amplitudes(::Areas, a, D, ln) = (rise = ln(0.3a * D), fall = ln(0.3a * D))
 
-_default_times(::Durations, D, ln) = (Δ1 = ln(D / 4), Δ2 = ln(D / 4), Δ3 = ln(D / 4), Δ4 = ln(D / 4))
+function _default_times(::Durations, D, ln)
+    (Δ1 = ln(D / 4), Δ2 = ln(D / 4), Δ3 = ln(D / 4), Δ4 = ln(D / 4))
+end
 function _default_times(::InflectionTimes, D, ln)
     return (T_peak = ln(D / 4), T_zero = ln(D / 2), T_trough = ln(3D / 4), T = ln(D))
 end
@@ -84,12 +87,14 @@ end
 
 _check_shapeprior(::FixedShape, _) = nothing
 function _check_shapeprior(::ContinuousShape, d)
-    d isa ContinuousUnivariateDistribution || throw(ArgumentError("a continuous κ needs a continuous \
+    d isa ContinuousUnivariateDistribution ||
+        throw(ArgumentError("a continuous κ needs a continuous \
         prior; this prior was fitted with a discrete κ."))
     return nothing
 end
 function _check_shapeprior(s::DiscreteShape, d)
-    d isa Categorical || throw(ArgumentError("a discrete κ needs a Categorical prior; this prior was \
+    d isa Categorical ||
+        throw(ArgumentError("a discrete κ needs a Categorical prior; this prior was \
         fitted with a continuous κ."))
     ncategories(d) == length(s.κ) || throw(ArgumentError("the prior weighs \
         $(ncategories(d)) values of κ but the shape has $(length(s.κ))."))
@@ -115,20 +120,25 @@ function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior};
 end
 
 # The draws of one wave that a prior is fitted to.
-_thin(post::WavePosterior) = (θ = vec(post.wave_params), ϵ = vec(_ϵ(post)),
-    l = (l = _l(post); isnothing(l) ? nothing : vec(l)), weights = post.shape_weights)
+function _thin(post::WavePosterior)
+    (θ = vec(post.wave_params), ϵ = vec(_ϵ(post)),
+        l = (l = _l(post); isnothing(l) ? nothing : vec(l)), weights = post.shape_weights)
+end
 
 function _fit_waves(family, model, floor, waves)
     n = minimum(w -> length(w.θ), waves)
     thin(x) = x[round.(Int, range(1, length(x), n))]
-    waves = map(w -> (θ = thin(w.θ), ϵ = thin(w.ϵ), l = isnothing(w.l) ? nothing : thin(w.l),
-        weights = w.weights), waves)
+    waves = map(
+        w -> (θ = thin(w.θ), ϵ = thin(w.ϵ), l = isnothing(w.l) ? nothing : thin(w.l),
+            weights = w.weights),
+        waves)
     θs = reduce(vcat, [w.θ for w in waves])
     ϵs = reduce(vcat, [w.ϵ for w in waves])
     amps = _fit_coords(family, model.amplitudes, θs)
     times = _fit_coords(family, model.times, θs)
     κ = _fit_shape(model.shape, waves, θs, floor)
-    l = _sampled_l(model.residual) ? (l = fit(family, reduce(vcat, [w.l for w in waves])),) : (;)
+    l = _sampled_l(model.residual) ?
+        (l = fit(family, reduce(vcat, [w.l for w in waves])),) : (;)
     marg = (; amps..., times..., ϵ = fit(family, ϵs), l..., κ...)
     return IndependentPrior(family, marg, (; model, floor, draws = waves))
 end

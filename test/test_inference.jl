@@ -12,9 +12,11 @@ end
 @testset "posterior interface" begin
     post = PAST3_POSTS[1]
     @test PAST3_POSTS isa Vector{<:WavePosterior}                    # fit broadcasts over waves
-    @test size(post) == (100, 2) && length(post) == 200 && post.stats == (divergences = post.stats.divergences,
-        ndraws = 100, nchains = 2) && post.retcode isa Symbol
-    @test keys(post) == (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4,
+    @test size(post) == (100, 2) && length(post) == 200 &&
+          post.stats == (divergences = post.stats.divergences,
+              ndraws = 100, nchains = 2) && post.retcode isa Symbol
+    @test keys(post) ==
+          (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4,
         :rise, :fall, :κ, :ϵ)
     @test size(post[:T_zero]) == (100, 2) && all(≈(post.wave.T), post[:T])   # a past wave's T is observed
     @test post[:Δ1] == post[:T_peak] && post[:T_zero] ≈ post[:Δ1] .+ post[:Δ2]
@@ -24,12 +26,15 @@ end
     @test_throws ArgumentError post[:l]                                # a white residual has no lengthscale
 
     # Fields: the record of the fit and the draws as objects; quantities are indexed by name.
-    @test propertynames(post) == (:model, :wave, :retcode, :stats, :chain, :wave_params, :residual_params)
-    @test post.wave_params isa Matrix{<:WaveParams} && size(post.residual_params) == size(post)
+    @test propertynames(post) ==
+          (:model, :wave, :retcode, :stats, :chain, :wave_params, :residual_params)
+    @test post.wave_params isa Matrix{<:WaveParams} &&
+          size(post.residual_params) == size(post)
     @test !hasproperty(post, :ϵ) && !hasproperty(post, :draws)
 
     m = median(post)
-    @test keys(m) == keys(post) && m.ϵ == median(vec(post[:ϵ])) && m.T_zero == median(vec(post[:T_zero]))
+    @test keys(m) == keys(post) && m.ϵ == median(vec(post[:ϵ])) &&
+          m.T_zero == median(vec(post[:T_zero]))
     θ = WaveParams(m)
     @test inflections(θ).T_zero == m.T_zero && θ.κ == m.κ
     @test mean(post).A_peak ≈ mean(post[:A_peak])
@@ -39,17 +44,22 @@ end
 
     d = rand(Xoshiro(1), post)
     @test d isa eltype(post) &&
-          any(i -> post.wave_params[i].A_peak == d.A_peak && post.residual_params[i].ϵ == d.ϵ,
+          any(
+        i -> post.wave_params[i].A_peak == d.A_peak && post.residual_params[i].ϵ == d.ϵ,
         eachindex(post.wave_params))
     @test length(rand(Xoshiro(2), post, 5)) == 5 && eltype(rand(post, 3)) == eltype(post)
 
     rh, es = rhat(post), ess(post)
-    @test keys(rh) == keys(post) && isnan(rh.T) && isnan(es.T) && all(isfinite, filter(!isnan, collect(rh)))
+    @test keys(rh) == keys(post) && isnan(rh.T) && isnan(es.T) &&
+          all(isfinite, filter(!isnan, collect(rh)))
     s = summarystats(post)
-    @test s.name == collect(keys(post)) && s.q50 ≈ collect(values(m)) && isequal(s.rhat, collect(values(rh)))
-    @test keys(summarystats(post; quantiles = (0.1, 0.25))) == (:name, :mean, :std, :q10, :q25, :ess, :rhat)
+    @test s.name == collect(keys(post)) && s.q50 ≈ collect(values(m)) &&
+          isequal(s.rhat, collect(values(rh)))
+    @test keys(summarystats(post; quantiles = (0.1, 0.25))) ==
+          (:name, :mean, :std, :q10, :q25, :ess, :rhat)
     text = sprint(show, MIME"text/plain"(), post)
-    @test all(k -> occursin(string(":", k), text), keys(post)) && occursin("residual_params", text)
+    @test all(k -> occursin(string(":", k), text), keys(post)) &&
+          occursin("residual_params", text)
 
     fixed = fit(WaveModel(; shape = 1, ndraws = 50, nchains = 2), PAST3[1]; rng = Xoshiro(41))
     @test all(==(1), fixed[:κ]) && isnan(rhat(fixed).κ)
@@ -68,7 +78,8 @@ end
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), w)
     @test_throws ArgumentError fit(WaveModel(; times = InflectionTimes(), prior = PRIOR3), w)
     grid = WaveModel(; shape = DiscreteShape(), SMALL...)
-    discrete = fit(IndependentPrior(), [fit(grid, p.wave; rng = Xoshiro(30)) for p in PAST3_POSTS[1:2]])
+    discrete = fit(IndependentPrior(), [fit(grid, p.wave; rng = Xoshiro(30))
+                                        for p in PAST3_POSTS[1:2]])
     @test discrete.marginals.κ isa Categorical && ncategories(discrete.marginals.κ) == 5
     @test_throws ArgumentError fit(WaveModel(; prior = discrete), w)
     @test_throws ArgumentError fit(WaveModel(grid; prior = PRIOR3), w)
