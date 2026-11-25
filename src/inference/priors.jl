@@ -3,11 +3,20 @@
 """
     DefaultPrior(; duration = nothing, spread = 1.0)
 
-Weakly informative prior scaled by the data: log-normal amplitudes centred on half the range of the
-rates, durations centred on equal phases, all with log-scale standard deviation `spread`. A sampled
-lengthscale of a [`GPResidual`](@ref) is log-normal around a twelfth of the duration, with log-scale
-standard deviation 0.5, so that the residual stays below the scale of the phases. A
-[`PastWave`](@ref) sets the duration scale; an [`CurrentWave`](@ref) needs `duration`.
+Weakly informative prior scaled by the data, log-normal in every positive coordinate, with medians:
+
+- the amplitudes: half the range `a` of the rates;
+- the durations: equal phases, a quarter of the duration scale `D` each (the inflection times and `T`
+  in proportion; the areas `0.3aD`);
+- `ϵ`: a tenth of `a`;
+- a sampled lengthscale of a [`GPResidual`](@ref): `D/12`, a third of a phase, so that the residual
+  stays below the scale of the phases.
+
+`spread` is the coefficient of variation of each, its standard deviation over its mean, so
+`spread = 0.1` is a standard deviation of a tenth of the mean; the log-scale standard deviation is
+`√log(1 + spread²)`. The bounded `κ` is uniform on its interval, and the phase fractions of
+[`Fractions`](@ref) are Dirichlet(2, 2, 2, 2). A [`PastWave`](@ref) sets the duration scale to its `T`;
+a [`CurrentWave`](@ref) needs `duration`.
 """
 struct DefaultPrior <: AbstractWavePrior
     duration::Union{Nothing, Float64}
@@ -33,10 +42,11 @@ function marginals(p::DefaultPrior, m::WaveModel, w::AbstractWave)
     a > 0 ||
         throw(ArgumentError("the rates are constant, so they cannot scale DefaultPrior."))
     D = _durationscale(p, w)
-    ln(m) = LogNormal(log(m), p.spread)
+    σ = sqrt(log1p(p.spread^2))
+    ln(m) = LogNormal(log(m), σ)
     amps = _default_amplitudes(m.amplitudes, a, D, ln)
     times = _default_times(m.times, D, ln)
-    l = _sampled_l(m.residual) ? (l = LogNormal(log(D / 12), 0.5),) : (;)
+    l = _sampled_l(m.residual) ? (l = ln(D / 12),) : (;)
     return (; amps..., times..., ϵ = ln(a / 10), l..., _default_shape(m.shape)...)
 end
 

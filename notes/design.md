@@ -420,7 +420,7 @@ l was tried and dropped: the factorisation per gradient step made a 27-day wave 
 
 `GPResidual(kernel)` without `l` samples ϵ and l, the likelihood from a Kalman filter on the state-space form of
 Matérn-1/2, 3/2 and 5/2 (src/inference/statespace.jl; Joseph-form updates; exact transition via the nilpotent
-F + λI). `GPResidual(kernel; l)` keeps the fixed-l path for any kernel. DefaultPrior: l ~ LogNormal(log(D/12), 0.5);
+F + λI). `GPResidual(kernel; l)` keeps the fixed-l path for any kernel. DefaultPrior: l ~ LogNormal(log(D/12), 0.5) (since 2026-11-26: the same spread as the other coordinates, a coefficient of variation);
 IndependentPrior learns l like ϵ. Forecasts and plots draw the residual per draw by forward filtering, backward
 sampling. Cost vs fixed l (4 × 1000 draws, COVID data): 1.4× (current, 27 days), 1.6× (past[2], 101 days). On the
 COVID waves all fits converge (R-hat ≤ 1.008), l ≈ 9-10 days (90% ≈ 6-14), longer than the fixed-l ML estimate

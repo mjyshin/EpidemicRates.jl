@@ -87,6 +87,16 @@ end
     @test sum(shape_weights(fit(grid, PAST3[1]; rng = Xoshiro(6)))) ≈ 1
 end
 
+@testset "DefaultPrior's spread is the coefficient of variation" begin
+    w = PAST3[1]
+    for spread in (0.1, 1.0)
+        m = EpiRates.marginals(DefaultPrior(; spread), WaveModel(; residual = GPResidual()), w)
+        @test all(std(m[k]) / mean(m[k]) ≈ spread
+        for k in (:A_peak, :A_trough, :Δ1, :Δ4, :ϵ, :l))
+        @test median(m[:l]) ≈ w.T / 12 && median(m[:Δ1]) ≈ w.T / 4
+    end
+end
+
 @testset "prior on the wave size" begin
     sizes = [2000.0, 3000.0, 4500.0]
     sized = [with_wave(p, PastWave(p.wave; wave_size = s))
