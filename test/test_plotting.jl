@@ -12,7 +12,7 @@ const z90, z50 = 1.6448536269514722, 0.6744897501960817
     @test series[2].plotattributes[:fillrange] ≈ post.wave.growth_rate_mean .+ z50 * 0.002
     @test series[6].plotattributes[:seriescolor] == 1 && series[6].plotattributes[:linewidth] == 3
     @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 3, (1, 2, 4, 5))
-    three = recipe(post; levels = [0.5, 0.8, 0.9, 0.9])
+    three = recipe(post; intervals = [0.5, 0.8, 0.9, 0.9])
     @test count(s -> haskey(s.plotattributes, :fillrange) && s.plotattributes[:seriescolor] == 1, three) == 3
     @test three[5].plotattributes[:fillalpha] == 1 / 4 && three[1].plotattributes[:fillalpha] == 1 / 4
 
@@ -62,13 +62,13 @@ end
     @test length(recipe(fc; samples = true)[4].args[1]) == 200 * 9
     @test_throws ArgumentError recipe(fc; samples = 201)
 
-    # levels: () the median alone, false neither (the samples then carry the label), a number one band.
-    @test labels(recipe(fc; levels = ())) == ["Data", "Estimate", "Forecast"]
-    @test labels(recipe(fc; levels = false, samples = 4)) == ["Data", "Estimate", "Forecast"]
-    @test labels(recipe(fc; levels = false)) == ["Data"]
-    one = recipe(fc; levels = 0.9)
+    # intervals: () the median alone, false neither (the samples then carry the label), a number one band.
+    @test labels(recipe(fc; intervals = ())) == ["Data", "Estimate", "Forecast"]
+    @test labels(recipe(fc; intervals = false, samples = 4)) == ["Data", "Estimate", "Forecast"]
+    @test labels(recipe(fc; intervals = false)) == ["Data"]
+    one = recipe(fc; intervals = 0.9)
     @test labels(one) == ["", "Data", "", "Estimate", "", "Forecast"] && one[3].plotattributes[:fillalpha] == 1 / 2
-    @test labels(recipe(fc; levels = true)) == labels(recipe(fc))
-    @test_throws DomainError recipe(fc; levels = [0.5, 1.2])
-    @test labels(recipe(CURR; samples = 10, levels = ())) == ["Data", "", "Estimate", "", "Forecast"]
+    @test labels(recipe(fc; intervals = true)) == labels(recipe(fc))
+    @test_throws DomainError recipe(fc; intervals = [0.5, 1.2])
+    @test labels(recipe(CURR; samples = 10, intervals = ())) == ["Data", "", "Estimate", "", "Forecast"]
 end

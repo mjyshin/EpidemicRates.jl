@@ -1,19 +1,20 @@
 ## Plotting ##
 
 # Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate in colour 1 and the Forecast in
-# colour 3 (colour 2 is left for held-out data). `levels` gives the coverage levels of the central
+# colour 3 (colour 2 is left for held-out data). `intervals` gives the coverage levels of the central
 # intervals drawn as bands around the median (`true` the default levels, `()` the median only, `false`
 # neither), each with opacity 1/(number of levels + 1) so that they stack, and `samples` the number of
 # draws drawn as thin lines (`true` all, `false` none), with opacity 1/√samples. Plural, as Base's `dims` and
 # SciML's `idxs`: one or several.
 
-const _LEVELS = [0.5, 0.9]
+# Not `levels`, which Plots reserves for contours and validates on every series.
+const _INTERVALS = [0.5, 0.9]
 
 # The interval levels, widest first; `nothing` for no median and no bands.
-_levels(levels::Bool) = levels ? _levels(_LEVELS) : nothing
-function _levels(levels)
-    lv = sort(unique(Float64[x for x in levels]); rev = true)
-    all(0 .< lv .< 1) || throw(DomainError(levels, "levels must lie in (0, 1)."))
+_levels(intervals::Bool) = intervals ? _levels(_INTERVALS) : nothing
+function _levels(intervals)
+    lv = sort(unique(Float64[x for x in intervals]); rev = true)
+    all(0 .< lv .< 1) || throw(DomainError(intervals, "intervals must lie in (0, 1)."))
     return lv
 end
 
@@ -128,10 +129,10 @@ end
 # A current wave's forecast continues each draw into the waves after it, as `predict` does; past its own
 # end a draw would otherwise contribute a rate of zero. `residual = false` draws the four-phase wave r(t; θ)
 # alone, without the residual f.
-@recipe function f(post::WavePosterior; levels = _LEVELS, samples = false, npoints = 200,
+@recipe function f(post::WavePosterior; intervals = _INTERVALS, samples = false, npoints = 200,
         nextwave = _with_wave(post.model.prior, post), residual = true)
     w = post.wave
-    lv = _levels(levels)
+    lv = _levels(intervals)
     k = _nsamples(samples, length(post))
     xguide --> "Time since wave start"
     yguide --> "Growth rate"
@@ -170,11 +171,11 @@ const _GUIDES = (growth_rate = "Growth rate", logincidence = "Log incidence", in
 # its log incidence.
 @recipe f(fc::WaveForecast) = (fc, :incidence)
 
-@recipe function f(fc::WaveForecast, target::Symbol; levels = _LEVELS, samples = false)
+@recipe function f(fc::WaveForecast, target::Symbol; intervals = _INTERVALS, samples = false)
     target in keys(_GUIDES) || throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
         :incidence, not :$target."))
     X = getproperty(fc, target)
-    lv = _levels(levels)
+    lv = _levels(intervals)
     k = _nsamples(samples, size(X, 1))
     data = _forecast_data(fc, target, lv)
     if !isnothing(data)
