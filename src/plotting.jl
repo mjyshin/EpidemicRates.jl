@@ -1,9 +1,9 @@
 ## Plotting ##
 
-# Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate solid and the Forecast dotted (short dashes at its width), its bands
-# lighter, as observed and projected are drawn in weather, climate and central-bank fan charts, both in colour 1
-# (or the `color` given), and the data in black (or the `markercolor` given), its error bands in the same
-# colour as its dots. `intervals` gives the coverage levels of the central
+# Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate solid and the Forecast dotted (short
+# dashes at its width), its bands lighter, as observed and projected are drawn in weather, climate and
+# central-bank fan charts, both in colour 1 (or the `color` given), and the data in black (or the `markercolor`
+# given), its error bands in the same colour as its dots. `intervals` gives the coverage levels of the central
 # intervals drawn as bands around the median (`true` the default levels, `()` or `0` the median only, `false`
 # neither), each with opacity 1/(number of levels + 1) so that they stack, and `samples` the number of
 # draws drawn as thin lines (`true` all, `false` none), with opacity 1/√samples. `data` draws the data as
@@ -83,9 +83,9 @@ _DataPlot(t, mean, std, f, levels) = _DataPlot(collect(Float64, t), collect(Floa
 end
 
 # Draws × times trajectories `X` at times `t`: `k` of the draws as thin lines (spread evenly over the draws,
-# so over every chain), then the bands at the levels and the median, labelled `name`: solid for an Estimate,
-# dotted with lighter bands for a Forecast. The samples stay solid, since dots at their width are noise. With
-# samples alone the label goes on an empty series of full opacity, since a legend entry takes its series'
+# so over every chain), then the bands at the levels and the median, labelled `name`. An Estimate is solid; a
+# Forecast dotted, its bands and samples lighter (the samples stay solid, since dots at their width are noise).
+# With samples alone the label goes on an empty series of full opacity, since a legend entry takes its series'
 # opacity.
 struct _Trajectories{C}
     t::Vector{Float64}
@@ -98,6 +98,7 @@ struct _Trajectories{C}
 end
 
 _linestyle(tr::_Trajectories) = tr.forecast ? :dot : :solid
+_fade(tr::_Trajectories) = tr.forecast ? _FORECAST_FADE : 1
 
 @recipe function f(tr::_Trajectories)
     t, X, k = tr.t, tr.X, tr.k
@@ -106,7 +107,7 @@ _linestyle(tr::_Trajectories) = tr.forecast ? :dot : :solid
         @series begin
             seriescolor := tr.color
             linewidth --> 0.5
-            linealpha --> 1 / sqrt(length(rows))
+            linealpha --> _fade(tr) / sqrt(length(rows))
             label := ""
             repeat([t; NaN], length(rows)), vec([permutedims(X[rows, :]); fill(NaN, 1, length(rows))])
         end
@@ -128,7 +129,7 @@ _linestyle(tr::_Trajectories) = tr.forecast ? :dot : :solid
                 label := ""
                 linewidth := 0
                 fillrange := [quantile(c, (1 + p) / 2) for c in eachcol(X)]
-                fillalpha --> _alpha(tr.levels) * (tr.forecast ? _FORECAST_FADE : 1)
+                fillalpha --> _alpha(tr.levels) * _fade(tr)
                 seriescolor := tr.color
                 t, [quantile(c, (1 - p) / 2) for c in eachcol(X)]
             end

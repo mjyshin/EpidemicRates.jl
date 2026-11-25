@@ -274,7 +274,7 @@ summary(bt)                                  # mean WIS per horizon, coverage be
 ## 8. Plotting (RecipesBase) ##
 plot(past[1]); plot(curr; intervals = [0.5, 0.9])   # data with growth_rate_std bands at those levels, Estimate; curr adds Forecast via predict's next waves
 plot(curr; residual = false)                  # the four-phase wave r(t; θ) alone, without the residual f
-# Estimate solid, Forecast dotted with bands at 2/3 the opacity (observed vs projected, as in weather, climate and
+# Estimate solid, Forecast dotted with bands and samples at 2/3 the opacity (observed vs projected, as in weather, climate and
 # central-bank fan charts; dotted, which GR draws at linewidth 3 as short dashes, not :dash, whose long dashes
 # the user found ugly; the bands have no edge, so their opacity alone marks them), both colour 1 (or
 # `color`, which is taken off the inherited attributes so it colours the model only), data black (or `markercolor`; its bands take the dots' colour at half the model's
@@ -637,11 +637,9 @@ parametrisations, the shape grid / fixed / continuous κ, complete and current w
 - **Divergences of the centred censored draw.**
 - **ForwardDiff through `invlogccdf`.** StatsFuns implements it for Float64 only, so the code uses `quantile`.
 
-**Next:**
-- forecasting (`predict`, `WaveForecast`, `incidence_peak`), and WIS;
-- `Vintages`, `EmpiricalRevision` and `segment`;
-- `backtest`;
-- the TimeSeriesDecompositions extension;
-- plotting recipes;
-- MAP;
-- PrecompileTools.
+**Phase 2 (2026-11-24/25, branch `refactor/v2`).** `segment`, the GP residual (fixed and sampled l),
+`predict` and `WaveForecast` (forecast and hindcast, with the log incidence on the wave), the plot recipes,
+epidemiological names, the access rule, and the test groups (Core, Statistical, Quality). 998 tests pass with
+`GROUP=All` on 1.13; `Core` passes on 1.10. The legacy files are deleted.
+
+**Next:** see `notes/roadmap.md`, which lists what was discussed and is not implemented.

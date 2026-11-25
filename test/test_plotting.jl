@@ -75,6 +75,7 @@ end
     @test alone[3].plotattributes[:linealpha] == 1 && all(isnan, alone[3].args[2])
     @test alone[3].plotattributes[:seriescolor] == alone[2].plotattributes[:seriescolor] == 1
     @test alone[5].plotattributes[:linestyle] == :dot && !haskey(alone[4].plotattributes, :linestyle)
+    @test alone[2].plotattributes[:linealpha] == 1 / 2 && alone[4].plotattributes[:linealpha] ≈ 1 / 3   # Forecast's lighter
     @test labels(recipe(fc; intervals = false)) == ["Data"]
     one = recipe(fc; intervals = 0.9)
     @test labels(one) == ["", "Data", "", "Estimate", "", "Forecast"] && one[3].plotattributes[:fillalpha] == 1 / 2
