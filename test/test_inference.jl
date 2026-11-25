@@ -1,4 +1,5 @@
-using Distributions: Categorical, ncategories
+using Distributions: Categorical, logpdf, ncategories
+using DynamicPPL: logjoint, returned
 
 @testset "wave validation" begin
     @test_throws DimensionMismatch PastWave([0.0], [0, 1]; T = 2)
@@ -84,4 +85,38 @@ end
     @test_throws ArgumentError fit(WaveModel(; prior = discrete), w)
     @test_throws ArgumentError fit(WaveModel(grid; prior = PRIOR3), w)
     @test sum(shape_weights(fit(grid, PAST3[1]; rng = Xoshiro(6)))) ≈ 1
+end
+
+@testset "prior on the wave size" begin
+    sizes = [2000.0, 3000.0, 4500.0]
+    sized = [with_wave(p, PastWave(p.wave; wave_size = s))
+             for (p, s) in zip(PAST3_POSTS, sizes)]
+    prior = fit(IndependentPrior(), sized)
+    @test prior.marginals.wave_size == fit(LogNormal, sizes)          # one size per wave
+    @test !haskey(fit(IndependentPrior(), [sized[1]; PAST3_POSTS[2:3]]).marginals, :wave_size)
+    @test haskey(EpiRates._with_wave(prior, CURR_PRIOR).marginals, :wave_size)
+
+    # With an exact start level, the size enters as the density of the log size, logpdf(d, s) + log s.
+    exact = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0)
+    model = WaveModel(; SMALL..., prior)
+    x = rand(Xoshiro(3), turing_model(model, exact))
+    unsized = WaveModel(; SMALL...,
+        prior = IndependentPrior(Base.structdiff(prior.marginals,
+            (; wave_size = nothing))))
+    r = returned(turing_model(model, exact), x)
+    θ = EpiRates._draw(Xoshiro(1), model.amplitudes, r)
+    s = cumulative_incidence(θ, duration(θ); anchor = (first(T30), exp(first(LOGX30))))
+    @test logjoint(turing_model(model, exact), x) -
+          logjoint(turing_model(unsized, exact), x) ≈
+          logpdf(prior.marginals.wave_size, s) + log(s)
+    @test logjoint(turing_model(model, CurrentWave(R30, T30)), x) ==       # no log incidence: no size
+          logjoint(turing_model(unsized, CurrentWave(R30, T30)), x)
+
+    # A prior on much larger waves than this one makes the fitted wave last longer.
+    truth = cumulative_incidence(θtrue, duration(θtrue); anchor = (0, 100))
+    big = IndependentPrior(merge(PRIOR3.marginals, (; wave_size = ln(10truth, 0.1))))
+    w = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0.05)
+    post = fit(WaveModel(; SMALL..., prior = big), w; rng = Xoshiro(65))
+    @test median(post[:T]) > median(CURR_PRIOR[:T]) + 10
+    @test "Parameter(logincidence_start_z)" in string.(keys(post.chain))   # the start level is sampled
 end

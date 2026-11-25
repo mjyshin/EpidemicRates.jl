@@ -100,6 +100,56 @@ function incidence_peak(θ::WaveParams; anchor = (0, 1))
     return (time = t, value = incidence(θ, t; anchor))
 end
 
+## Cumulative incidence ##
+
+# 8-point Gauss–Legendre nodes and weights on [0, 1]. The log incidence is smooth within each phase, so 8
+# nodes per phase integrate exp(R) to about 1e-12 (test/test_shape.jl); the kinks at the inflections fall
+# on the phase boundaries.
+const _GL_NODES = (0.019855071751231912, 0.10166676129318664, 0.2372337950418355,
+    0.40828267875217505, 0.591717321247825, 0.7627662049581645, 0.8983332387068134,
+    0.9801449282487681)
+const _GL_WEIGHTS = (0.05061426814518814, 0.11119051722668728, 0.15685332293894366,
+    0.18134189168918094, 0.18134189168918094, 0.15685332293894366, 0.11119051722668728,
+    0.05061426814518814)
+
+# log ∫₀ᵗ exp(R(s)) ds, with R(0) = 0, by quadrature on each phase up to `t`; past the end of the wave the
+# rate is zero and the incidence stays at its final value. In logs, to keep large waves finite.
+function _log_cumulative(A_peak, A_trough, Δ, κ, t)
+    z = zero(promote_type(
+        typeof(A_peak), typeof(A_trough), eltype(Δ), typeof(κ), typeof(t)))
+    acc = oftype(z, -Inf)
+    a = z
+    for d in Δ
+        b = min(a + d, t)
+        if b > a
+            h = b - a
+            for k in eachindex(_GL_NODES)
+                acc = logaddexp(acc,
+                    log(h * _GL_WEIGHTS[k]) +
+                    _logincidence(A_peak, A_trough, Δ, κ, a + h * _GL_NODES[k]))
+            end
+        end
+        a += d
+    end
+    t > a && (acc = logaddexp(acc, log(t - a) + _logincidence(A_peak, A_trough, Δ, κ, a)))
+    return acc
+end
+
+"""
+    cumulative_incidence(θ::WaveParams, t::Real; anchor = (0, 1))
+
+Return the incidence summed from the wave start to `t`, ``\\int_0^t x(s)\\,ds``, for the incidence
+[`incidence`](@ref) through `anchor`; at `t = duration(θ)` it is the size of the wave, the observable
+proxy for its attack rate. Past the end of the wave the incidence stays at its final value.
+"""
+function cumulative_incidence(θ::WaveParams, t::Real; anchor = (0, 1))
+    t ≥ 0 ||
+        throw(DomainError(t, "the cumulative incidence starts at the wave start, t = 0."))
+    t_a, x_a = anchor
+    return x_a *
+           exp(_log_cumulative(θ.A_peak, θ.A_trough, θ.Δ, θ.κ, t) - logincidence(θ, t_a))
+end
+
 ## Shape specification ##
 
 """

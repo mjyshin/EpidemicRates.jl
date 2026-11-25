@@ -10,7 +10,7 @@ abstract type AbstractWave end
 
 """
     PastWave(growth_rate_mean, t; T, growth_rate_std = 0, growth_rate_bias = 0, logincidence_mean = nothing,
-             logincidence_std = 0, start = 0.0, i = 1:length(growth_rate_mean))
+             logincidence_std = 0, wave_size = nothing, start = 0.0, i = 1:length(growth_rate_mean))
 
 A past wave, finished by the analysis date, so its duration `T` is observed: growth rates
 `growth_rate_mean` at times `t ∈ [0, T]`. A fit conditions on `T`.
@@ -24,6 +24,11 @@ incidence.
 - `logincidence_mean`, `logincidence_std`: the estimated log incidence at the times `t` and its standard
   deviation (a number or a vector), from which [`predict`](@ref) starts a forecast and against which
   plots draw it; `nothing` if not given.
+- `wave_size`: the cumulative incidence over the wave, ``\\int_0^T x(t)\\,dt`` with ``x = \\exp`` of the
+  log incidence, in the units of the incidence times those of `t` (cases, for daily cases on a daily
+  clock); `nothing` if not given. It is the observable proxy for the attack rate, which would need the
+  population and the ascertainment. [`segment`](@ref) computes it from the whole series, since the
+  wave's own observations stop short of `T`.
 - `start`: the absolute time of `t = 0` (a number or a `Date`), used to date forecasts.
 - `i`: the positions of the observations in the series the wave was cut from, by [`segment`](@ref), to
   slice other series aligned with it, e.g. `trend_std[w.i]`.
@@ -35,18 +40,21 @@ struct PastWave{S} <: AbstractWave
     growth_rate_bias::Vector{Float64}
     logincidence_mean::Union{Nothing, Vector{Float64}}
     logincidence_std::Vector{Float64}
+    wave_size::Union{Nothing, Float64}
     T::Float64
     start::S
     i::UnitRange{Int}
     function PastWave(r, t; T::Real, growth_rate_std = 0,
             growth_rate_bias = 0, logincidence_mean = nothing,
-            logincidence_std = 0, start = 0.0, i = 1:length(r))
+            logincidence_std = 0, wave_size::Union{Nothing, Real} = nothing, start = 0.0, i = 1:length(r))
         c = _check_series(
             t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
         T > 0 || throw(DomainError(T, "the duration T must be positive."))
         last(c[1]) ≤ T ||
             throw(ArgumentError("times must lie in [0, T]; last(t) = $(last(c[1])) > T = $T."))
-        return new{typeof(start)}(c[1:6]..., T, start, c[7])
+        isnothing(wave_size) || wave_size > 0 ||
+            throw(DomainError(wave_size, "the wave size must be positive."))
+        return new{typeof(start)}(c[1:6]..., wave_size, T, start, c[7])
     end
 end
 
@@ -85,15 +93,16 @@ end
     CurrentWave(w::CurrentWave; kwargs...)
 
 Copy the wave `w` with the given keywords replaced (`growth_rate_std`, `growth_rate_bias`,
-`logincidence_mean`, `logincidence_std`), e.g.
+`logincidence_mean`, `logincidence_std`, and the `wave_size` of a past wave), e.g.
 `CurrentWave(waves.current; growth_rate_std = σ[waves.current.i])` for `waves = segment(r)`.
 """
 function PastWave(w::PastWave; growth_rate_std = w.growth_rate_std,
         growth_rate_bias = w.growth_rate_bias,
-        logincidence_mean = w.logincidence_mean, logincidence_std = w.logincidence_std)
+        logincidence_mean = w.logincidence_mean, logincidence_std = w.logincidence_std,
+        wave_size = w.wave_size)
     return PastWave(w.growth_rate_mean, w.t; T = w.T, growth_rate_std,
         growth_rate_bias, logincidence_mean,
-        logincidence_std, start = w.start, i = w.i)
+        logincidence_std, wave_size, start = w.start, i = w.i)
 end
 function CurrentWave(w::CurrentWave; growth_rate_std = w.growth_rate_std,
         growth_rate_bias = w.growth_rate_bias, logincidence_mean = w.logincidence_mean,

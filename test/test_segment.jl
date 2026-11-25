@@ -1,3 +1,5 @@
+using QuadGK: quadgk
+
 # Three waves on the index grid, starting at fractional indices, after the end of an earlier wave.
 # r has a kink at each start, so the linear interpolation of a crossing is off by up to ~0.06 steps.
 const waves3 = [
@@ -92,6 +94,22 @@ end
     w = CurrentWave(waves.current; logincidence_std = 0.05)
     @test w.logincidence_mean == waves.current.logincidence_mean &&
           all(==(0.05), w.logincidence_std)
+end
+
+@testset "segment measures the size of each past wave" begin
+    # The exact log incidence of series(181): each wave's closed form, continued from the end of the last
+    # (flat before the first start, where the rate is near zero).
+    level = cumsum([log(100); [logincidence(θ, duration(θ)) for θ in waves3[1:2]]])
+    logx(s) = (k = something(findlast(≤(s), starts3), 1);
+        level[k] + logincidence(waves3[k], s - starts3[k]))
+    x = logx.(1:181)
+    waves = segment(series(181); logincidence_mean = x)
+    exact = [quadgk(s -> exp(logx(s)), starts3[k], starts3[k + 1])[1] for k in 1:2]
+    @test [w.wave_size for w in waves.past] ≈ exact rtol = 2e-3   # trapezoid on days, starts off by < 0.1
+    @test all(isnothing, w.wave_size for w in segment(series(181)).past)
+    @test PastWave(waves.past[1]; growth_rate_bias = 0).wave_size == waves.past[1].wave_size
+    @test isnothing(PastWave(waves.past[1]; wave_size = nothing).wave_size)
+    @test_throws DomainError PastWave([0.1, -0.1], [0, 1]; T = 2, wave_size = 0)
 end
 
 @testset "revision error is replaced afterwards" begin

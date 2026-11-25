@@ -63,6 +63,12 @@ Product prior over the coordinates. Construct it unfitted and fit it to past wav
 `fit(IndependentPrior(family), posteriors)`, or give the marginals directly. A fitted prior keeps the
 thinned draws of each wave it was fitted to, so that a wave can be added later, as [`predict`](@ref)
 does with the current wave.
+
+An optional marginal `wave_size` on the cumulative incidence of a whole wave links the wave's shape to
+the level it starts from: a current wave fitted under it must reach a plausible size from its observed
+start, so a wave that starts low grows for longer. Fitting sets it when at least two of the past waves
+have a `wave_size` (which [`segment`](@ref) measures given the log incidence). It applies to a
+[`CurrentWave`](@ref) with `logincidence_mean`, and is ignored otherwise.
 """
 struct IndependentPrior{F, M <: Union{Nothing, NamedTuple}, D} <: AbstractWavePrior
     family::F
@@ -82,6 +88,7 @@ function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
     isempty(missing_keys) || throw(ArgumentError("the prior lacks the coordinates \
         $(missing_keys) of this model; fit it with the same `times` and `amplitudes`."))
     _check_shapeprior(m.shape, get(p.marginals, :κ, nothing))
+    need = haskey(p.marginals, :wave_size) ? (need..., :wave_size) : need
     return NamedTuple{need}(map(k -> p.marginals[k], need))
 end
 
@@ -106,8 +113,8 @@ end
 
 Fit the prior to the pooled posterior draws of past waves, with equal weight per wave: each
 coordinate's marginal by maximum likelihood in `prior.family`, the phase fractions by a Dirichlet, a
-continuous `κ` by a Beta rescaled to its interval, and the weights of a discrete `κ` as the mean
-posterior weight.
+continuous `κ` by a Beta rescaled to its interval, the weights of a discrete `κ` as the mean
+posterior weight, and the `wave_size` by maximum likelihood on the waves' observed sizes, one per wave.
 
 !!! note
     Weights of a discrete `κ` below `floor` are raised to it, so no value is excluded for good.
@@ -122,7 +129,8 @@ end
 # The draws of one wave that a prior is fitted to.
 function _thin(post::WavePosterior)
     (θ = vec(post.wave_params), ϵ = vec(_ϵ(post)),
-        l = (l = _l(post); isnothing(l) ? nothing : vec(l)), weights = post.shape_weights)
+        l = (l = _l(post); isnothing(l) ? nothing : vec(l)), weights = post.shape_weights,
+        wave_size = post.wave isa PastWave ? post.wave.wave_size : nothing)
 end
 
 function _fit_waves(family, model, floor, waves)
@@ -130,7 +138,7 @@ function _fit_waves(family, model, floor, waves)
     thin(x) = x[round.(Int, range(1, length(x), n))]
     waves = map(
         w -> (θ = thin(w.θ), ϵ = thin(w.ϵ), l = isnothing(w.l) ? nothing : thin(w.l),
-            weights = w.weights),
+            weights = w.weights, w.wave_size),
         waves)
     θs = reduce(vcat, [w.θ for w in waves])
     ϵs = reduce(vcat, [w.ϵ for w in waves])
@@ -139,7 +147,9 @@ function _fit_waves(family, model, floor, waves)
     κ = _fit_shape(model.shape, waves, θs, floor)
     l = _sampled_l(model.residual) ?
         (l = fit(family, reduce(vcat, [w.l for w in waves])),) : (;)
-    marg = (; amps..., times..., ϵ = fit(family, ϵs), l..., κ...)
+    sizes = [w.wave_size for w in waves if !isnothing(w.wave_size)]
+    size = length(sizes) ≥ 2 ? (wave_size = fit(family, sizes),) : (;)
+    marg = (; amps..., times..., ϵ = fit(family, ϵs), l..., κ..., size...)
     return IndependentPrior(family, marg, (; model, floor, draws = waves))
 end
 

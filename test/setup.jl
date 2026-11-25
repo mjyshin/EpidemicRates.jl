@@ -41,6 +41,13 @@ function fixed_posterior(model, wave, θ, ψ; n = 4000)
         fill(θ, n, 1), fill(ψ, n, 1), nothing)
 end
 
+# A posterior with its wave replaced, for tests that need other data on the same draws.
+function with_wave(p, w)
+    WavePosterior(
+        p.model, w, p.retcode, p.stats, p.chain, p.wave_params, p.residual_params,
+        p.shape_weights)
+end
+
 # Plots defines this; recipes are applied here without it.
 RecipesBase.is_key_supported(::Symbol) = true
 

@@ -44,6 +44,8 @@ last; observations before the first start are dropped.
   rates before them take its first value: give the real-time error by lag, ending at the analysis date.
 - `logincidence_mean`, `logincidence_std`: the estimated log incidence at the times `t` and its standard
   deviation (aligned to the end as `growth_rate_std` is), which [`predict`](@ref) starts a forecast from.
+  Given `logincidence_mean`, each past wave also gets its `wave_size`: the trapezoidal integral of the
+  incidence between its start and the next, interpolated linearly at the starts as `T` is.
 - `min_duration`: starts closer than this are merged by keeping the deepest minimum of the log incidence,
   the integral of the rates.
 - `starts`: the wave starts themselves, in the units of `t`, in place of the zero crossings.
@@ -74,12 +76,14 @@ function segment(r::AbstractVector{<:Real},
     end
     isempty(s) && throw(ArgumentError("no wave start found in the series."))
     first_index = [searchsortedfirst(t, x) for x in s]
+    size = isnothing(x) ? fill(nothing, length(s) - 1) :
+           diff(_interpolate(t, _cumtrapz(t, exp.(x)), s))
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n)
                for k in eachindex(s)]
     past = map(1:(length(s) - 1)) do k
         i = indices[k]
         PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], growth_rate_std = σ[i],
-            logincidence_mean = slice(x, i), logincidence_std = s_x[i], start = s[k], i)
+            logincidence_mean = slice(x, i), logincidence_std = s_x[i], wave_size = size[k], start = s[k], i)
     end
     i = last(indices)
     current = CurrentWave(

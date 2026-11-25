@@ -1,10 +1,4 @@
 # A posterior with its wave replaced, to plot the same draws against other data.
-function with_wave(p, w)
-    WavePosterior(
-        p.model, w, p.retcode, p.stats, p.chain, p.wave_params, p.residual_params,
-        p.shape_weights)
-end
-
 const z90, z50 = 1.6448536269514722, 0.6744897501960817
 
 @testset "a posterior: data, Estimate and Forecast" begin
