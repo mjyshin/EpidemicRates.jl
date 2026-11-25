@@ -13,6 +13,7 @@ using LinearAlgebra: I, Symmetric, cholesky, diag, eigen, issuccess
 using LogExpFunctions: logaddexp, logit, logsumexp, softmax
 using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
 using Optim: Optim, NelderMead, optimize
+using Peaks: peakproms
 using Random: Random, AbstractRNG
 using RecipesBase: @recipe, @series
 using SciMLPublic: @public

@@ -44,6 +44,22 @@ end
     @test segment(r; min_duration = 30).starts ≈ starts3 atol = 0.1
 end
 
+@testset "segment drops starts at shallow minima" begin
+    r = series(181)
+    r[130:131] .= 1e-4                          # a dip 2e-4 deep in the log incidence
+    r[132:133] .= -1e-4
+    @test segment(r; min_prominence = 0.01).starts ≈ starts3 atol = 0.1
+    # The prominences are 0.19, 0.67 and 0.99; the first is bounded by the start of the series, which the
+    # log incidence rises only 0.19 above.
+    @test segment(series(181); min_prominence = 0.3).starts ≈ starts3[2:3] atol = 0.1
+    # Five days into wave 3 the incidence has barely risen, so wave 2 is still the current wave.
+    early = segment(series(150); min_prominence = 0.1)
+    @test early.starts ≈ starts3[1:2] atol = 0.1
+    @test early.current.tlast ≈ 150 - starts3[2] atol = 0.1
+    @test segment(series(150)).starts ≈ starts3 atol = 0.1     # the default keeps every start
+    @test_throws DomainError segment(r; min_prominence = -1)
+end
+
 @testset "segment with missing observations" begin
     r = series(181)
     keep = setdiff(1:181, [9, 10, 11, 12, 40, 41, 75, 120])
