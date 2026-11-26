@@ -71,7 +71,7 @@ end
     @test (minimum(PRIOR3.marginals.κ), maximum(PRIOR3.marginals.κ)) == (-1, 1)
     κs = reduce(vcat, [p[:κ] for p in PAST3_POSTS])
     @test mean(PRIOR3.marginals.κ) ≈ mean(κs) atol = 0.02
-    @test length(EpiRates._with_wave(PRIOR3, CURR_PRIOR).waves.draws) == 4
+    @test length(EpidemicRates._with_wave(PRIOR3, CURR_PRIOR).waves.draws) == 4
     @test all(>(30), CURR_PRIOR[:T])                                  # censored at the last observation
 
     w = CURR_PRIOR.wave
@@ -90,7 +90,7 @@ end
 @testset "DefaultPrior's spread is the coefficient of variation" begin
     w = PAST3[1]
     for spread in (0.1, 1.0)
-        m = EpiRates.marginals(DefaultPrior(; spread), WaveModel(; residual = GPResidual()), w)
+        m = EpidemicRates.marginals(DefaultPrior(; spread), WaveModel(; residual = GPResidual()), w)
         @test all(std(m[k]) / mean(m[k]) ≈ spread
         for k in (:A_peak, :A_trough, :Δ1, :Δ4, :ϵ, :l))
         @test median(m[:l]) ≈ w.T / 12 && median(m[:Δ1]) ≈ w.T / 4
@@ -104,10 +104,10 @@ end
     prior = fit(IndependentPrior(), sized)
     @test prior.marginals.wave_size == fit(LogNormal, sizes)          # one size per wave
     @test !haskey(fit(IndependentPrior(), [sized[1]; PAST3_POSTS[2:3]]).marginals, :wave_size)
-    @test haskey(EpiRates._with_wave(prior, CURR_PRIOR).marginals, :wave_size)
+    @test haskey(EpidemicRates._with_wave(prior, CURR_PRIOR).marginals, :wave_size)
     legacy = fit(IndependentPrior(; wave_size = false), sized)           # the model without the size
     @test !haskey(legacy.marginals, :wave_size) && legacy.marginals == PRIOR3.marginals
-    @test !haskey(EpiRates._with_wave(legacy, CURR_PRIOR).marginals, :wave_size)
+    @test !haskey(EpidemicRates._with_wave(legacy, CURR_PRIOR).marginals, :wave_size)
 
     # With an exact start level, the size enters as the density of the log size, logpdf(d, s) + log s.
     exact = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0)
@@ -115,7 +115,7 @@ end
     x = rand(Xoshiro(3), turing_model(model, exact))
     unsized = WaveModel(; SMALL..., prior = legacy)
     r = returned(turing_model(model, exact), x)
-    θ = EpiRates._draw(Xoshiro(1), model.amplitudes, r)
+    θ = EpidemicRates._draw(Xoshiro(1), model.amplitudes, r)
     s = cumulative_incidence(θ, duration(θ); anchor = (first(T30), exp(first(LOGX30))))
     @test logjoint(turing_model(model, exact), x) -
           logjoint(turing_model(unsized, exact), x) ≈

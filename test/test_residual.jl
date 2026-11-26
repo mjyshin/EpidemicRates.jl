@@ -19,13 +19,13 @@ end
     θ = WaveParams(θtrue; A_peak = 0.05, κ = 0.6)
     a = (A_peak = θ.A_peak, A_trough = θ.A_trough)
     μ = growth_rate.(θ, t) .+ w.growth_rate_bias
-    D = Diagonal(EpiRates._error_variance(w))
-    loglik(S, ϵ) = EpiRates._loglik(w, Amplitudes(), a, θ.Δ, θ.κ, ϵ, nothing, S)
+    D = Diagonal(EpidemicRates._error_variance(w))
+    loglik(S, ϵ) = EpidemicRates._loglik(w, Amplitudes(), a, θ.Δ, θ.κ, ϵ, nothing, S)
     for ϵ in (0.001, 0.005)
         K = kernelmatrix(with_lengthscale(Matern52Kernel(), 5.0), t)
-        S = EpiRates._spectral(GPResidual(; l = 5.0), w)
+        S = EpidemicRates._spectral(GPResidual(; l = 5.0), w)
         @test loglik(S, ϵ) ≈ logpdf(MvNormal(μ, ϵ^2 .* K + D), w.growth_rate_mean)
-        white = EpiRates._spectral(WhiteResidual(), w)
+        white = EpidemicRates._spectral(WhiteResidual(), w)
         @test loglik(white, ϵ) ≈ logpdf(MvNormal(μ, ϵ^2 * I + D), w.growth_rate_mean)
         @test loglik(white, ϵ) ≈ loglik(nothing, ϵ) rtol = 1e-8
     end
@@ -39,7 +39,7 @@ end
         (ϵ, l) in ((0.004, 6.0), (0.01, 2.5))
 
         K = ϵ^2 .* kernelmatrix(with_lengthscale(kernel, l), t) + Diagonal(d)
-        @test EpiRates._kalman_logdensity(kernel, t, e, d, ϵ, l) ≈
+        @test EpidemicRates._kalman_logdensity(kernel, t, e, d, ϵ, l) ≈
               logpdf(MvNormal(zeros(length(t)), K), e)
     end
 end
@@ -52,7 +52,7 @@ end
         model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
         post = fixed_posterior(model, w, θtrue, r isa GPResidual ? (ϵ = 0.004, l = r.l) :
                                                 (ϵ = 0.004,))
-        F = EpiRates._residual_paths(Xoshiro(85), r, post, [t; 120.0])
+        F = EpidemicRates._residual_paths(Xoshiro(85), r, post, [t; 120.0])
         @test vec(mean(F[:, 1:(end - 1)]; dims = 1)) ≈ bump rtol = 0.01
         @test abs(mean(F[:, end])) < 4 * 0.004 / sqrt(4000)
         @test std(F[:, end]) ≈ 0.004 rtol = 0.05
@@ -64,7 +64,7 @@ end
     g = [5.5, 20.0, 30.0, 34.0, 60.0]
     paths = map((GPResidual(; l = 6.0), GPResidual())) do r
         model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
-        EpiRates._residual_paths(
+        EpidemicRates._residual_paths(
             Xoshiro(90), r, fixed_posterior(model, w, θtrue, (
                 ϵ = 0.004, l = 6.0)), g)
     end
@@ -96,7 +96,7 @@ end
 
         # A draw's own peak is the highest point of its trajectory within its wave.
         pk = fc.incidence_peak
-        observed = EpiRates._observed_peak(fc.wave).time
+        observed = EpidemicRates._observed_peak(fc.wave).time
         inside = .!isnan.(pk.time) .& (pk.time .< last(fc.t)) .& (pk.time .!= observed)
         highest(d) = (
             span = fc.t .≤ duration(θs[d]); fc.t[span][argmax(fc.logincidence[d, span])])

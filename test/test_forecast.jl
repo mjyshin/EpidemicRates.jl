@@ -135,8 +135,8 @@ end
         amplitudes in (Amplitudes(), Areas())
 
         model = WaveModel(; times, amplitudes, shape = DiscreteShape())
-        p = EpiRates.marginals(DefaultPrior(), model, PAST3[1])
-        θs = [EpiRates._draw_wave(rng, (model, p)) for _ in 1:200]
+        p = EpidemicRates.marginals(DefaultPrior(), model, PAST3[1])
+        θs = [EpidemicRates._draw_wave(rng, (model, p)) for _ in 1:200]
         @test all(θ -> issorted(values(inflections(θ))) && θ.κ in -1:0.5:1, θs)
     end
 end

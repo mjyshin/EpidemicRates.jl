@@ -56,7 +56,7 @@ RecipesBase.is_key_supported(::Symbol) = true
 function recipe(d::AbstractDict, x...)
     nested(s) = !isempty(s.args) &&
                 first(s.args) isa
-                Union{EpiRates._DataPlot, EpiRates._Trajectories, WaveForecast}
+                Union{EpidemicRates._DataPlot, EpidemicRates._Trajectories, WaveForecast}
     expand(s) = nested(s) ? recipe(copy(s.plotattributes), s.args...) : [s]
     return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x...)); init = Any[])
 end

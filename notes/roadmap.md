@@ -1,4 +1,4 @@
-# EpiRates.jl: what is left (handover, 2026-11-25, updated 2026-11-26)
+# EpidemicRates.jl: what is left (handover, 2026-11-25, updated 2026-11-26)
 
 The first refactor (branch `refactor/v2`) is finished. This file lists what was discussed and not implemented, so
 that the next piece of work starts from it. `notes/design.md` holds the reasoning behind every item; section
@@ -119,14 +119,13 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
   marginals without the size factor.
 - **`post[:wave_size]`** as a posterior quantity next to `:rise` and `:fall`, from each draw and the wave's
   starting log incidence.
-- **Renaming the package to `EpidemicRates`** (under consideration, 2026-11-26). The `Epi*` prefix is an R
-  habit, and Julia's naming guidelines ask for no abbreviations and clarity over brevity. The name is free
-  in General.
-  - `EpidemicGrowthRates` would say which rates, at some length.
-  - The package is unregistered, so its UUID can stay. GitHub redirects a renamed repository.
-  - To change: `Project.toml`'s name, the module and `src/EpiRates.jl`, every `EpiRates` in docstrings,
-    tests and notes, the repository and the `~/.julia/dev` folder, and the `growth-rate` project's
-    `[deps]`, `[sources]` and `using EpiRates`.
+- **The rename from EpiRates to EpidemicRates (2026-11-26) is done inside the repository:** the project name,
+  the module and `src/EpidemicRates.jl`, docstrings, tests and notes. The `Epi*` prefix is an R habit, and
+  Julia's naming guidelines ask for no abbreviations and clarity over brevity. The UUID stays, since the
+  package is unregistered. Outside it, still to do:
+  - rename the GitHub repository to `EpidemicRates.jl` (GitHub redirects the old URL), and update `origin`;
+  - move `~/.julia/dev/EpiRates` to `~/.julia/dev/EpidemicRates`;
+  - in the `growth-rate` project, the `[deps]` and `[sources]` entries and `using EpiRates` in its notebooks.
 
 - **MAP:** `fit(model, wave; method = MAP())` through Turing's `maximum_a_posteriori` (§5).
 - **TimeSeriesDecompositions package extension:** `segment` straight from a decomposition (§9 step 5).
