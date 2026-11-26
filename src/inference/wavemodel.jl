@@ -43,21 +43,25 @@ struct WaveModel{K <: AbstractShapeSpec, T <: AbstractTimeParametrisation,
     sampler::S
     ndraws::Int
     nchains::Int
-    function WaveModel(; shape = ContinuousShape(), times::AbstractTimeParametrisation = Durations(),
+    function WaveModel(;
+            shape = ContinuousShape(), times::AbstractTimeParametrisation = Durations(),
             amplitudes::AbstractAmplitudeParametrisation = Amplitudes(),
             residual::AbstractResidual = WhiteResidual(), prior::AbstractWavePrior = DefaultPrior(),
             sampler = NUTS(0.8), ndraws::Integer = 1000, nchains::Integer = 4)
         ndraws > 0 || throw(DomainError(ndraws, "ndraws must be positive."))
         nchains > 0 || throw(DomainError(nchains, "nchains must be positive."))
         shape = _shapespec(shape)
-        return new{typeof(shape), typeof(times), typeof(amplitudes), typeof(residual), typeof(prior),
-            typeof(sampler)}(shape, times, amplitudes, residual, prior, sampler, ndraws, nchains)
+        return new{typeof(shape), typeof(times), typeof(amplitudes),
+            typeof(residual), typeof(prior),
+            typeof(sampler)}(
+            shape, times, amplitudes, residual, prior, sampler, ndraws, nchains)
     end
 end
 
 Base.broadcastable(m::WaveModel) = Ref(m)
 
-function WaveModel(m::WaveModel; shape = m.shape, times = m.times, amplitudes = m.amplitudes,
+function WaveModel(
+        m::WaveModel; shape = m.shape, times = m.times, amplitudes = m.amplitudes,
         residual = m.residual, prior = m.prior, sampler = m.sampler, ndraws = m.ndraws,
         nchains = m.nchains)
     return WaveModel(; shape, times, amplitudes, residual, prior, sampler, ndraws, nchains)

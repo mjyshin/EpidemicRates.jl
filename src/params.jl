@@ -79,7 +79,8 @@ julia> inflections(WaveParams(θ; Δ1 = 25))
 (T_peak = 25.0, T_zero = 43.0, T_trough = 58.0, T = 69.0)
 ```
 """
-function WaveParams(θ::WaveParams; A_peak = θ.A_peak, A_trough = θ.A_trough, κ = θ.κ, kwargs...)
+function WaveParams(
+        θ::WaveParams; A_peak = θ.A_peak, A_trough = θ.A_trough, κ = θ.κ, kwargs...)
     names = keys(kwargs)
     isempty(names) && return WaveParams(A_peak, A_trough, θ.Δ, κ)
     if names == (:Δ,)
@@ -101,7 +102,8 @@ Build a wave from the amplitudes, inflection times and `κ` in `x`, ignoring its
 `WaveParams(median(post))` for a [`WavePosterior`](@ref) `post`.
 """
 function WaveParams(x::NamedTuple)
-    return WaveParams(; A_peak = x.A_peak, A_trough = x.A_trough, T_peak = x.T_peak, T_zero = x.T_zero,
+    return WaveParams(;
+        A_peak = x.A_peak, A_trough = x.A_trough, T_peak = x.T_peak, T_zero = x.T_zero,
         T_trough = x.T_trough, T = x.T, κ = x.κ)
 end
 
@@ -144,7 +146,8 @@ rate_trough(θ::WaveParams) = (time = inflections(θ).T_trough, value = -θ.A_tr
 function Base.show(io::IO, θ::WaveParams)
     k = inflections(θ)
     r(x) = round(x; sigdigits = 4)
-    print(io, "WaveParams(A_peak = ", r(θ.A_peak), ", A_trough = ", r(θ.A_trough), ", T_peak = ",
+    print(io, "WaveParams(A_peak = ", r(θ.A_peak),
+        ", A_trough = ", r(θ.A_trough), ", T_peak = ",
         r(k.T_peak), ", T_zero = ", r(k.T_zero), ", T_trough = ", r(k.T_trough), ", T = ", r(k.T),
         ", κ = ", r(θ.κ), ")")
 end

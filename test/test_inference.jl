@@ -1,4 +1,5 @@
-using Distributions: Categorical, ncategories
+using Distributions: Categorical, logpdf, ncategories
+using DynamicPPL: logjoint, returned
 
 @testset "wave validation" begin
     @test_throws DimensionMismatch PastWave([0.0], [0, 1]; T = 2)
@@ -12,9 +13,11 @@ end
 @testset "posterior interface" begin
     post = PAST3_POSTS[1]
     @test PAST3_POSTS isa Vector{<:WavePosterior}                    # fit broadcasts over waves
-    @test size(post) == (100, 2) && length(post) == 200 && post.stats == (divergences = post.stats.divergences,
-        ndraws = 100, nchains = 2) && post.retcode isa Symbol
-    @test keys(post) == (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4,
+    @test size(post) == (100, 2) && length(post) == 200 &&
+          post.stats == (divergences = post.stats.divergences,
+              ndraws = 100, nchains = 2) && post.retcode isa Symbol
+    @test keys(post) ==
+          (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4,
         :rise, :fall, :κ, :ϵ)
     @test size(post[:T_zero]) == (100, 2) && all(≈(post.wave.T), post[:T])   # a past wave's T is observed
     @test post[:Δ1] == post[:T_peak] && post[:T_zero] ≈ post[:Δ1] .+ post[:Δ2]
@@ -24,12 +27,15 @@ end
     @test_throws ArgumentError post[:l]                                # a white residual has no lengthscale
 
     # Fields: the record of the fit and the draws as objects; quantities are indexed by name.
-    @test propertynames(post) == (:model, :wave, :retcode, :stats, :chain, :wave_params, :residual_params)
-    @test post.wave_params isa Matrix{<:WaveParams} && size(post.residual_params) == size(post)
+    @test propertynames(post) ==
+          (:model, :wave, :retcode, :stats, :chain, :wave_params, :residual_params)
+    @test post.wave_params isa Matrix{<:WaveParams} &&
+          size(post.residual_params) == size(post)
     @test !hasproperty(post, :ϵ) && !hasproperty(post, :draws)
 
     m = median(post)
-    @test keys(m) == keys(post) && m.ϵ == median(vec(post[:ϵ])) && m.T_zero == median(vec(post[:T_zero]))
+    @test keys(m) == keys(post) && m.ϵ == median(vec(post[:ϵ])) &&
+          m.T_zero == median(vec(post[:T_zero]))
     θ = WaveParams(m)
     @test inflections(θ).T_zero == m.T_zero && θ.κ == m.κ
     @test mean(post).A_peak ≈ mean(post[:A_peak])
@@ -39,17 +45,22 @@ end
 
     d = rand(Xoshiro(1), post)
     @test d isa eltype(post) &&
-          any(i -> post.wave_params[i].A_peak == d.A_peak && post.residual_params[i].ϵ == d.ϵ,
+          any(
+        i -> post.wave_params[i].A_peak == d.A_peak && post.residual_params[i].ϵ == d.ϵ,
         eachindex(post.wave_params))
     @test length(rand(Xoshiro(2), post, 5)) == 5 && eltype(rand(post, 3)) == eltype(post)
 
     rh, es = rhat(post), ess(post)
-    @test keys(rh) == keys(post) && isnan(rh.T) && isnan(es.T) && all(isfinite, filter(!isnan, collect(rh)))
+    @test keys(rh) == keys(post) && isnan(rh.T) && isnan(es.T) &&
+          all(isfinite, filter(!isnan, collect(rh)))
     s = summarystats(post)
-    @test s.name == collect(keys(post)) && s.q50 ≈ collect(values(m)) && isequal(s.rhat, collect(values(rh)))
-    @test keys(summarystats(post; quantiles = (0.1, 0.25))) == (:name, :mean, :std, :q10, :q25, :ess, :rhat)
+    @test s.name == collect(keys(post)) && s.q50 ≈ collect(values(m)) &&
+          isequal(s.rhat, collect(values(rh)))
+    @test keys(summarystats(post; quantiles = (0.1, 0.25))) ==
+          (:name, :mean, :std, :q10, :q25, :ess, :rhat)
     text = sprint(show, MIME"text/plain"(), post)
-    @test all(k -> occursin(string(":", k), text), keys(post)) && occursin("residual_params", text)
+    @test all(k -> occursin(string(":", k), text), keys(post)) &&
+          occursin("residual_params", text)
 
     fixed = fit(WaveModel(; shape = 1, ndraws = 50, nchains = 2), PAST3[1]; rng = Xoshiro(41))
     @test all(==(1), fixed[:κ]) && isnan(rhat(fixed).κ)
@@ -68,9 +79,55 @@ end
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), w)
     @test_throws ArgumentError fit(WaveModel(; times = InflectionTimes(), prior = PRIOR3), w)
     grid = WaveModel(; shape = DiscreteShape(), SMALL...)
-    discrete = fit(IndependentPrior(), [fit(grid, p.wave; rng = Xoshiro(30)) for p in PAST3_POSTS[1:2]])
+    discrete = fit(IndependentPrior(), [fit(grid, p.wave; rng = Xoshiro(30))
+                                        for p in PAST3_POSTS[1:2]])
     @test discrete.marginals.κ isa Categorical && ncategories(discrete.marginals.κ) == 5
     @test_throws ArgumentError fit(WaveModel(; prior = discrete), w)
     @test_throws ArgumentError fit(WaveModel(grid; prior = PRIOR3), w)
     @test sum(shape_weights(fit(grid, PAST3[1]; rng = Xoshiro(6)))) ≈ 1
+end
+
+@testset "DefaultPrior's spread is the coefficient of variation" begin
+    w = PAST3[1]
+    for spread in (0.1, 1.0)
+        m = EpiRates.marginals(DefaultPrior(; spread), WaveModel(; residual = GPResidual()), w)
+        @test all(std(m[k]) / mean(m[k]) ≈ spread
+        for k in (:A_peak, :A_trough, :Δ1, :Δ4, :ϵ, :l))
+        @test median(m[:l]) ≈ w.T / 12 && median(m[:Δ1]) ≈ w.T / 4
+    end
+end
+
+@testset "prior on the wave size" begin
+    sizes = [2000.0, 3000.0, 4500.0]
+    sized = [with_wave(p, PastWave(p.wave; wave_size = s))
+             for (p, s) in zip(PAST3_POSTS, sizes)]
+    prior = fit(IndependentPrior(), sized)
+    @test prior.marginals.wave_size == fit(LogNormal, sizes)          # one size per wave
+    @test !haskey(fit(IndependentPrior(), [sized[1]; PAST3_POSTS[2:3]]).marginals, :wave_size)
+    @test haskey(EpiRates._with_wave(prior, CURR_PRIOR).marginals, :wave_size)
+    legacy = fit(IndependentPrior(; wave_size = false), sized)           # the model without the size
+    @test !haskey(legacy.marginals, :wave_size) && legacy.marginals == PRIOR3.marginals
+    @test !haskey(EpiRates._with_wave(legacy, CURR_PRIOR).marginals, :wave_size)
+
+    # With an exact start level, the size enters as the density of the log size, logpdf(d, s) + log s.
+    exact = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0)
+    model = WaveModel(; SMALL..., prior)
+    x = rand(Xoshiro(3), turing_model(model, exact))
+    unsized = WaveModel(; SMALL..., prior = legacy)
+    r = returned(turing_model(model, exact), x)
+    θ = EpiRates._draw(Xoshiro(1), model.amplitudes, r)
+    s = cumulative_incidence(θ, duration(θ); anchor = (first(T30), exp(first(LOGX30))))
+    @test logjoint(turing_model(model, exact), x) -
+          logjoint(turing_model(unsized, exact), x) ≈
+          logpdf(prior.marginals.wave_size, s) + log(s)
+    @test logjoint(turing_model(model, CurrentWave(R30, T30)), x) ==       # no log incidence: no size
+          logjoint(turing_model(unsized, CurrentWave(R30, T30)), x)
+
+    # A prior on much larger waves than this one makes the fitted wave last longer.
+    truth = cumulative_incidence(θtrue, duration(θtrue); anchor = (0, 100))
+    big = IndependentPrior(merge(PRIOR3.marginals, (; wave_size = ln(10truth, 0.1))))
+    w = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0.05)
+    post = fit(WaveModel(; SMALL..., prior = big), w; rng = Xoshiro(65))
+    @test median(post[:T]) > median(CURR_PRIOR[:T]) + 10
+    @test "Parameter(logincidence_start_z)" in string.(keys(post.chain))   # the start level is sampled
 end

@@ -47,7 +47,43 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
      - Drop it if the backtest does not favour it.
    - **The time parametrisation and the shape family (§10).** Both are open.
 
+## Added after the refactor (2026-11-25)
+
+- **Wave size.** `PastWave` has a `wave_size` field: the cumulative incidence over the wave, the observable
+  proxy for the attack rate. `segment` measures it from `logincidence_mean` over the whole series. The new
+  public `cumulative_incidence(θ, t; anchor)` is the model's version of it.
+  - The only epidemiological assumption so far: a wave that starts low must grow for longer to reach a
+    plausible size. No final-size relation or generation interval is used, and none should be.
+  - `fit(IndependentPrior(), posts)` fits a `wave_size` marginal to the past waves' observed sizes. A
+    `CurrentWave` with `logincidence_mean` gets the factor logpdf(size) + log(size) (the density of the log
+    size, without the Jacobian's pull to small waves). Its starting log incidence is sampled from the
+    trend's uncertainty. Past waves and `DefaultPrior` are untouched.
+  - `IndependentPrior(; wave_size = false)` gives the model without it, as in the paper. The
+    default `true` is provisional, to be settled with the other defaults once the package is otherwise ready.
+  - Evidence, from the French ER series with a smoother refitted at each analysis date:
+    - Across waves 1–6, log size has an sd of 0.34 against 0.83 for the log start level, and they are
+      uncorrelated.
+    - Four weeks into the low-start waves 5 and 6, the factor moves the forecast peak day from 51 to 76
+      (actual 80) and from 58 to 76 (actual 75). Wave 6's peak value goes from 207 to 557 (actual 562).
+    - Wave 5's peak value overshoots by about 60%.
+  - With a GP residual, the past waves' model sizes run about 5% below the data's (20% on wave 6). If the
+    backtest shows a bias, fit the marginal on posterior draws of `cumulative_incidence(θ, T)` instead.
+- **`segment(…; min_prominence)`.** Drops starts whose log-incidence minimum is shallower than this on
+  either side, by Peaks.jl's `peakproms` (a new dependency). The default 0 keeps every start.
+  - `log(1.25)` recovers the seven waves of the ER series, where no `min_duration` can: the spurious dips
+    are at most 1.07-fold, and the real starts at least 1.57-fold.
+  - Both ends of the series bound the rise. At the right end this is the real-time behaviour wanted: a
+    start counts once the incidence has risen by the threshold. At the left end it can drop the first start.
+
 ## Known issues
+
+- **Real-time checks need a smoother refitted at each analysis date.** The final smoothed series cut at
+  the analysis date leaks the future and understates the rates' error (sd 0.006 against 0.014 in real
+  time). Cut that way, wave 7 at day 49 was forecast to end at day 50 (49–53). In real time, it is 67
+  (53–112), and the true end is after day 84.
+- **A decline that pauses and resumes cannot be represented** by the four-phase shape. Inside such a pause,
+  the rates look like the end of the wave. The GP residual is the defence. The Christmas pause of 2023 may
+  be a holiday effect: see TimeSeriesDecompositions' `notes/yearly_seasonal.md`.
 
 - **`Areas` with `GPResidual` traps chains (§8.7).** At minimum, throw an error on the combination until
   `Areas` is reparametrised (e.g. per-day log growth). Nothing guards it yet.
@@ -66,7 +102,10 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
   - PrecompileTools workloads, then measure the time to first result (§9 step 7).
 - **The §8 extensions.**
   - ĝ as a GP mean on log incidence, fitted to counts.
-  - Relaxing the anchor r(t₀) = 0 with a start shift δ.
+  - Relaxing the anchor r(t₀) = 0 with an onset time `T_onset` on the wave clock (t = 0 at the detected
+    start), replacing δ: r(t) = g(t − T_onset; θ), zero before, with T_onset < T_peak < T_zero < T_trough < T
+    all on the detected start's clock, so Δ₁ = T_peak − T_onset and `duration(θ) = T − T_onset`. Today's
+    model is T_onset = 0. Deferred until vintages give it a prior and E5 shows a need.
   - `HierarchicalPrior`.
   - The full revision covariance, with conformal calibration.
 - **Plotting.**

@@ -3,7 +3,9 @@
 using Distributions: Dirichlet, logpdf
 
 # A wave whose rates carry no information, so the posterior is the (censored) prior.
-flat(::Type{CurrentWave}; tlast) = CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, growth_rate_std = 1e3)
+function flat(::Type{CurrentWave}; tlast)
+    CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, growth_rate_std = 1e3)
+end
 flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, growth_rate_std = 1e3)
 
 function prior_only(times, marg, wave; rng = Xoshiro(1))
@@ -25,7 +27,8 @@ end
     @test mean(post[:T_zero]) ≈ mean((Δ[1] .+ Δ[2])[keep]) rtol = 0.02
     @test mean(post[:T]) ≈ mean(sum(Δ)[keep]) rtol = 0.02
 
-    m = (T_peak = ln(15, 0.4), T_zero = ln(35, 0.3), T_trough = ln(55, 0.3), T = ln(70, 0.2))
+    m = (
+        T_peak = ln(15, 0.4), T_zero = ln(35, 0.3), T_trough = ln(55, 0.3), T = ln(70, 0.2))
     K = [rand(rng, m[k], N) for k in keys(m)]
     keep = (K[1] .< K[2] .< K[3]) .& (K[4] .> max.(K[3], tlast))
     post = prior_only(InflectionTimes(), m, flat(CurrentWave; tlast))
@@ -54,7 +57,8 @@ end
     @test all(≈(T), post[:T])
     @test mean(post[:T_zero]) ≈ sum(w .* (Δ[1] .+ Δ[2])) / sum(w) rtol = 0.02
 
-    m = (T_peak = ln(15, 0.4), T_zero = ln(35, 0.3), T_trough = ln(55, 0.3), T = ln(70, 0.2))
+    m = (
+        T_peak = ln(15, 0.4), T_zero = ln(35, 0.3), T_trough = ln(55, 0.3), T = ln(70, 0.2))
     K = [rand(rng, m[k], N) for k in (:T_peak, :T_zero, :T_trough)]
     keep = K[1] .< K[2] .< K[3] .< T
     post = prior_only(InflectionTimes(), m, flat(PastWave; T))
@@ -103,13 +107,15 @@ end
     fc = predict(curr, 0:90; rng = Xoshiro(64))
     within = fc.t .≤ 65
     truth = log(100) .+ logincidence.(θtrue, fc.t[within])
-    @test all(quantile(fc, 0.025).logincidence[within] .≤ truth .≤ quantile(fc, 0.975).logincidence[within])
+    @test all(quantile(fc, 0.025).logincidence[within] .≤ truth .≤
+              quantile(fc, 0.975).logincidence[within])
     @test covers(fc.incidence_peak.time, 39)
 end
 
 @testset "a GP residual: the lengthscale recovered, ϵ sampled" begin
     rng = Xoshiro(80)
-    waves = [gp_wave(WaveParams(θtrue; A_peak = 0.04 + 0.005k, T = 70 + 5k), rng) for k in 1:4]
+    waves = [gp_wave(WaveParams(θtrue; A_peak = 0.04 + 0.005k, T = 70 + 5k), rng)
+             for k in 1:4]
     white = fit.(WaveModel(; ndraws = 300, nchains = 2), waves; rng = Xoshiro(81))
     r = fit(GPResidual(), white)
     @test 0.5ψtrue.l < r.l < 2ψtrue.l

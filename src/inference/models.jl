@@ -47,7 +47,8 @@ end
     T_zero ~ truncated(p.T_zero; lower = lo_zero, upper = T)
     lo_trough = _below(T_zero, T)
     T_trough ~ truncated(p.T_trough; lower = lo_trough, upper = T)
-    @addlogprob! (; logprior = logdiffcdf(p.T_zero, T, lo_zero) + logdiffcdf(p.T_trough, T, lo_trough),
+    @addlogprob! (;
+        logprior = logdiffcdf(p.T_zero, T, lo_zero) + logdiffcdf(p.T_trough, T, lo_trough),
         loglikelihood = logpdf(p.T, T))
     return (T_peak, T_zero - T_peak, T_trough - T_zero, T - T_trough)
 end
@@ -100,14 +101,16 @@ function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, ::Nothing)
     ϵ² = ϵ^2
     return sum(eachindex(w.t)) do i
         v = ϵ² + w.growth_rate_std[i]^2
-        e = w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+        e = w.growth_rate_mean[i] - w.growth_rate_bias[i] -
+            _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
         -(e^2 / v + log(2π * v)) / 2
     end
 end
 
 function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, _, S::_Spectral)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
-    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] -
+         _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
     return _logdensity(S, e, ϵ)
 end
@@ -120,7 +123,8 @@ end
 
 function _loglik(w::AbstractWave, amps, a, Δ, κ, ϵ, l, S::_Kalman)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
-    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] - _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
+    e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] -
+         _growth_rate(A_peak, A_trough, Δ, κ, w.t[i])
          for i in eachindex(w.t)]
     return _kalman_logdensity(S.kernel, w.t, e, S.d, ϵ, l)
 end
@@ -128,9 +132,37 @@ end
 _discrete(s::FixedShape, _) = ([s.κ], [0.0])
 _discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
 
+## Wave size ##
+
+# A current wave is fitted under the prior's `wave_size` when it has one and the wave's log incidence is
+# known: the wave's size is then the cumulative incidence of the model through the log incidence at the
+# first observation, which is sampled from its trend uncertainty when that is positive.
+_sized(w::CurrentWave, p) = haskey(p, :wave_size) && !isnothing(w.logincidence_mean)
+_sized(::PastWave, _) = false
+
+# The log size of the wave from the log incidence `logx1` at its first observation.
+function _log_wave_size(w, amps, a, Δ, κ, logx1)
+    A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
+    return logx1 - _logincidence(A_peak, A_trough, Δ, κ, first(w.t)) +
+           _log_cumulative(A_peak, A_trough, Δ, κ, sum(Δ))
+end
+
+# The density of the log size under the marginal `d` of the size, logpdf(d, s) + log s: the density of the
+# size itself would add the Jacobian 1/s, a pull towards small waves that the past waves do not show.
+_size_logdensity(d, logs) = logpdf(d, exp(logs)) + logs
+
+@model function _start_level(w)
+    μ, σ = first(w.logincidence_mean), first(w.logincidence_std)
+    σ > 0 || return μ
+    logincidence_start_z ~ Normal()                 # non-centred: the data barely inform it
+    return μ + σ * logincidence_start_z
+end
+
+## Wave ##
+
 # The rates are growth_rate_mean = r(t; θ) + f(t) + e, the residual f ~ GP(0, ϵ² k) (with a lengthscale l if sampled)
 # and the real-time error e ~ Normal(growth_rate_bias, growth_rate_std²). A discrete κ is summed
-# out; `lw` keeps the log posterior weight of each κ given the other parameters.
+# out; `lw` keeps the log posterior weight of each κ given the other parameters, including the wave size.
 @model function _wavemodel(w::AbstractWave, m, p::NamedTuple, S)
     a ~ to_submodel(_magnitude(m.amplitudes, p), false)
     Δ ~ to_submodel(_timing(m.times, p, w), false)
@@ -140,13 +172,22 @@ _discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
     else
         l = nothing
     end
+    if _sized(w, p)
+        logx1 ~ to_submodel(_start_level(w), false)
+        sized = κ -> _size_logdensity(p.wave_size,
+            _log_wave_size(w, m.amplitudes, a, Δ, κ, logx1))
+    else
+        sized = κ -> 0.0
+    end
     if m.shape isa ContinuousShape
         κ ~ p.κ
         κs = [κ]
         lw = [_loglik(w, m.amplitudes, a, Δ, κ, ϵ, l, S)]
+        @addlogprob! (; logprior = sized(κ))
     else
         κs, lw0 = _discrete(m.shape, p)
-        lw = map((κ, l0) -> l0 + _loglik(w, m.amplitudes, a, Δ, κ, ϵ, l, S), κs, lw0)
+        lw = map(
+            (κ, l0) -> l0 + sized(κ) + _loglik(w, m.amplitudes, a, Δ, κ, ϵ, l, S), κs, lw0)
     end
     @addlogprob! (; loglikelihood = logsumexp(lw))
     return (; a, Δ, ϵ, l, κs, lw)

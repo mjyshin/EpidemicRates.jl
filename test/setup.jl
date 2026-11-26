@@ -8,7 +8,9 @@ using RecipesBase: RecipesBase
 using Random: Xoshiro, randn
 using Statistics: mean, median, quantile, std
 
-covers(x, truth; p = 0.95) = quantile(vec(x), (1 - p) / 2) ≤ truth ≤ quantile(vec(x), (1 + p) / 2)
+function covers(x, truth; p = 0.95)
+    quantile(vec(x), (1 - p) / 2) ≤ truth ≤ quantile(vec(x), (1 + p) / 2)
+end
 ln(m, s) = LogNormal(log(m), s)
 maxrhat(post) = maximum(filter(!isnan, collect(rhat(post))))
 mixed(p) = p.stats.divergences ≤ 5 && maxrhat(p) ≤ 1.05
@@ -27,14 +29,23 @@ function gp_wave(θ, rng; s = 1e-4)
     t = collect(0.0:1.0:(duration(θ) - 1))
     K = ψtrue.ϵ^2 .* kernelmatrix(with_lengthscale(Matern52Kernel(), ψtrue.l), t)
     f = cholesky(K + 1e-12I).L * randn(rng, length(t))
-    return PastWave(growth_rate.(θ, t) .+ f .+ s .* randn(rng, length(t)), t; T = duration(θ),
+    return PastWave(
+        growth_rate.(θ, t) .+ f .+ s .* randn(rng, length(t)), t; T = duration(θ),
         growth_rate_std = s)
 end
 
 # A posterior with given draws, for tests that need exact draws rather than a fit.
 function fixed_posterior(model, wave, θ, ψ; n = 4000)
-    return WavePosterior(model, wave, :Success, (divergences = 0, ndraws = n, nchains = 1), nothing,
+    return WavePosterior(
+        model, wave, :Success, (divergences = 0, ndraws = n, nchains = 1), nothing,
         fill(θ, n, 1), fill(ψ, n, 1), nothing)
+end
+
+# A posterior with its wave replaced, for tests that need other data on the same draws.
+function with_wave(p, w)
+    WavePosterior(
+        p.model, w, p.retcode, p.stats, p.chain, p.wave_params, p.residual_params,
+        p.shape_weights)
 end
 
 # Plots defines this; recipes are applied here without it.
@@ -44,7 +55,8 @@ RecipesBase.is_key_supported(::Symbol) = true
 # expanded as Plots would, and their labels.
 function recipe(d::AbstractDict, x...)
     nested(s) = !isempty(s.args) &&
-                first(s.args) isa Union{EpiRates._DataPlot, EpiRates._Trajectories, WaveForecast}
+                first(s.args) isa
+                Union{EpiRates._DataPlot, EpiRates._Trajectories, WaveForecast}
     expand(s) = nested(s) ? recipe(copy(s.plotattributes), s.args...) : [s]
     return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x...)); init = Any[])
 end
@@ -58,7 +70,8 @@ const SMALL = (ndraws = 100, nchains = 2)
 const PAST3 = map(1:3) do i
     θ = WaveParams(θtrue; A_peak = 0.045 + 0.003i, T_peak = 19 + i, T = 64 + 2i)
     t, r = synthetic(θ, duration(θ) - 1; rng = Xoshiro(50 + i))
-    PastWave(r, t; T = duration(θ), logincidence_mean = log(100) .+ cumsum(r), logincidence_std = 0.05)
+    PastWave(r, t; T = duration(θ), logincidence_mean = log(100) .+ cumsum(r),
+        logincidence_std = 0.05)
 end
 const PAST3_POSTS = fit.(WaveModel(; SMALL...), PAST3; rng = Xoshiro(61))
 const PRIOR3 = fit(IndependentPrior(), PAST3_POSTS)

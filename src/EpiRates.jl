@@ -2,15 +2,18 @@ module EpiRates
 
 ## Dependencies ##
 
-using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet, LogNormal, Normal, Uniform,
+using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet,
+                     LogNormal, Normal, Uniform,
                      logccdf, logcdf, logdiffcdf, logpdf, ncategories, probs, truncated
 using DynamicPPL: @addlogprob!, @model, InitFromParams, logjoint, returned, to_submodel
-using KernelFunctions: ExponentialKernel, Kernel, Matern32Kernel, Matern52Kernel, WhiteKernel, kernelmatrix,
+using KernelFunctions: ExponentialKernel, Kernel, Matern32Kernel, Matern52Kernel,
+                       WhiteKernel, kernelmatrix,
                        with_lengthscale
 using LinearAlgebra: I, Symmetric, cholesky, diag, eigen, issuccess
-using LogExpFunctions: logit, logsumexp, softmax
+using LogExpFunctions: logaddexp, logit, logsumexp, softmax
 using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
 using Optim: Optim, NelderMead, optimize
+using Peaks: peakproms
 using Random: Random, AbstractRNG
 using RecipesBase: @recipe, @series
 using SciMLPublic: @public
@@ -43,8 +46,9 @@ include("plotting.jl")
 ## Exports ##
 
 export fit, predict, mean, median, quantile, rhat, ess, summarystats
-export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough, incidence_peak
-export growth_rate, logincidence, incidence
+export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough,
+       incidence_peak
+export growth_rate, logincidence, incidence, cumulative_incidence
 export FixedShape, DiscreteShape, ContinuousShape
 export Durations, InflectionTimes, Fractions, Amplitudes, Areas
 export PastWave, CurrentWave, Waves, segment
@@ -54,7 +58,8 @@ export WaveModel, WavePosterior, turing_model, shape_weights
 export WaveForecast
 export NUTS
 
-@public AbstractShapeSpec, AbstractAmplitudeParametrisation, AbstractTimeParametrisation, AbstractResidual,
+@public AbstractShapeSpec,
+AbstractAmplitudeParametrisation, AbstractTimeParametrisation, AbstractResidual,
 AbstractWave, AbstractWavePrior
 @public marginals, coords, coord_names
 

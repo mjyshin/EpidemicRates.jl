@@ -8,7 +8,8 @@ sampler.
 """
 function turing_model(m::WaveModel, w::AbstractWave)
     S = m.residual isa WhiteResidual ? nothing :
-        _sampled_l(m.residual) ? _Kalman(m.residual.kernel, _error_variance(w)) : _spectral(m.residual, w)
+        _sampled_l(m.residual) ? _Kalman(m.residual.kernel, _error_variance(w)) :
+        _spectral(m.residual, w)
     return _wavemodel(w, m, marginals(m.prior, m, w), S)
 end
 
@@ -28,7 +29,8 @@ function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rn
     tm = turing_model(m, w)
     ensemble = Threads.nthreads() > 1 ? MCMCThreads() : MCMCSerial()
     init = [_initial(rng, tm) for _ in 1:(m.nchains)]
-    chain = sample(rng, tm, m.sampler, ensemble, m.ndraws, m.nchains; initial_params = init, progress,
+    chain = sample(
+        rng, tm, m.sampler, ensemble, m.ndraws, m.nchains; initial_params = init, progress,
         verbose = false)
     R = Array(returned(tm, chain))
     draws = map(r -> _draw(rng, m.amplitudes, r), R)
@@ -63,6 +65,7 @@ function _convergence(m::WaveModel, R::AbstractMatrix, chain)
     ls = _sampled_l(m.residual)
     Q = Array{Float64}(undef, size(R)..., length(coord_names(m.amplitudes)) + 5 + ls + κs)
     for j in axes(R, 2), i in axes(R, 1)
+
         r = R[i, j]
         q = log.((values(r.a)..., r.Δ..., r.ϵ, (ls ? (r.l,) : ())...))
         Q[i, j, :] .= κs ? (q..., _unit_logit(m.shape, only(r.κs))) : q
@@ -70,7 +73,8 @@ function _convergence(m::WaveModel, R::AbstractMatrix, chain)
     rh = rhat(Q)
     divergences = Int(sum(chain[:numerical_error]))
     retcode = divergences > 0 ? :Divergent : maximum(rh) > 1.01 ? :Unconverged : :Success
-    retcode === :Success || @debug "Wave fit did not converge cleanly" retcode divergences rh
+    retcode === :Success ||
+        @debug "Wave fit did not converge cleanly" retcode divergences rh
     return retcode, divergences
 end
 

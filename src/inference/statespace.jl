@@ -70,7 +70,8 @@ function _kalman_logdensity(kernel, t, e, d, ϵ, l)
     P = SMatrix{p, p, T}(sde[2])
     ll = zero(T)
     for i in eachindex(t)
-        _, _, m, P, lli = _kalman_step(m, P, sde, i == 1 ? zero(T) : T(t[i] - t[i - 1]), e[i], d[i])
+        _, _, m, P, lli = _kalman_step(
+            m, P, sde, i == 1 ? zero(T) : T(t[i] - t[i - 1]), e[i], d[i])
         ll += lli
     end
     return ll

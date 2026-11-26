@@ -10,7 +10,8 @@ function paper_rate(t, A_p, A_t, T_p, T_z, T_tr, T)
     return -A_t * cos(π / 2 * (t - T_tr) / (T - T_tr))
 end
 
-const θ0 = WaveParams(; A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54,
+const θ0 = WaveParams(;
+    A_peak = 0.045, A_trough = 0.043, T_peak = 21, T_zero = 39, T_trough = 54,
     T = 65)
 
 @testset "parameters" begin
@@ -90,7 +91,8 @@ end
 
 @testset "logincidence is the closed-form integral" begin
     for κ in (-1.0, -0.6, 0.0, 0.4, 1.0)
-        θ = WaveParams(; A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
+        θ = WaveParams(;
+            A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
             T = 80, κ)
         for t in (0.0, 5.0, 10.0, 22.0, 30.0, 40.0, 45.0, 60.0, 80.0, 95.0)
             exact, _ = quadgk(s -> growth_rate(θ, s), 0, t; rtol = 1e-12)
@@ -105,6 +107,25 @@ end
     peak = incidence_peak(θ0; anchor = (0, 100))
     @test peak.time == 39
     @test all(incidence(θ0, t; anchor = (0, 100)) ≤ peak.value + 1e-12 for t in 0:0.5:65)
+end
+
+@testset "cumulative incidence" begin
+    for κ in (-1.0, -0.6, 0.0, 0.4, 1.0)
+        θ = WaveParams(;
+            A_peak = 0.05, A_trough = 0.03, T_peak = 10, T_zero = 30, T_trough = 45,
+            T = 80, κ)
+        for t in (5.0, 22.0, 45.0, 80.0, 95.0)              # within phases, at a boundary, past the end
+            exact, _ = quadgk(s -> incidence(θ, s; anchor = (12, 300)), 0, t; rtol = 1e-13)
+            @test cumulative_incidence(θ, t; anchor = (12, 300)) ≈ exact rtol = 1e-10
+        end
+    end
+    @test cumulative_incidence(θ0, 0) == 0
+    @test_throws DomainError cumulative_incidence(θ0, -1)
+    f(x) = cumulative_incidence(WaveParams(x[1], x[2], (x[3], x[4], x[5], x[6]), x[7]), 70.0)
+    x = [0.05, 0.03, 10.0, 20.0, 15.0, 35.0, 0.6]
+    h = 1e-6
+    fd = [(f(x .+ h .* (1:7 .== i)) - f(x .- h .* (1:7 .== i))) / 2h for i in 1:7]
+    @test ForwardDiff.gradient(f, x) ≈ fd rtol = 1e-6
 end
 
 @testset "gradients" begin
