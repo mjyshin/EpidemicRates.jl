@@ -1,4 +1,4 @@
-# EpiRates.jl: what is left (handover, 2026-11-25)
+# EpiRates.jl: what is left (handover, 2026-11-25, updated 2026-11-26)
 
 The first refactor (branch `refactor/v2`) is finished. This file lists what was discussed and not implemented, so
 that the next piece of work starts from it. `notes/design.md` holds the reasoning behind every item; section
@@ -10,6 +10,9 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
   cites which.
 - **Names** suit epidemiologists: `growth_rate`, `logincidence`, `incidence`. Multi-word functions use
   snake_case. Data keywords are `<quantity>_mean`, `<quantity>_std` and `<quantity>_bias`.
+  - Model parameters take equation-friendly symbols in the existing pattern: `A_*`, `T_*`, `Δ*`, `κ`, `ϵ`,
+    `l`, and `T_onset` for a future onset. Derived or observed quantities take words: `wave_size`, `rise`,
+    `fall`, `cumulative_incidence`. No bare letters such as `W`.
 - **Arguments.** The rates come first and the times second, with the times optional (`segment(r, t)`).
 - **Access rule (§8.6d).**
   - Fields and properties hold what every object of the type has: `post.wave_params`, `fc.incidence`.
@@ -19,8 +22,13 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
   - The quantity is positional: `plot(fc, :growth_rate)`.
   - Interval levels go in `intervals`. Check every new keyword against Plots' attributes (`levels` is
     reserved).
-  - The Estimate is solid and the Forecast dotted, with bands and samples at 2/3 opacity, in one colour.
-    `color` colours the model, and `markercolor` colours the data dots and their bands.
+  - The Estimate is solid and the Forecast dotted, with its bands, samples and median at 2/3 opacity, in one
+    colour. `color` colours the model, and `markercolor` colours the data dots and their bands.
+  - Every legend entry is opaque: a faded median, or samples alone, put their entry on an empty series of
+    full opacity.
+  - A user's `label` makes one legend entry per call: on the Forecast's median if there is one, or else the
+    Estimate's, or else the samples, or else the data. Without it, the entries are "Data", "Estimate" and
+    "Forecast".
 - **Tests and CI.**
   - Tests run in groups: `GROUP=Core` (the default, about 1.5 min), `Statistical`, `Quality` and `All`.
     New tests that only need a posterior reuse the fixtures in `test/setup.jl`.
@@ -47,7 +55,7 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
      - Drop it if the backtest does not favour it.
    - **The time parametrisation and the shape family (§10).** Both are open.
 
-## Added after the refactor (2026-11-25)
+## Added after the refactor (2026-11-25 and 26)
 
 - **Wave size.** `PastWave` has a `wave_size` field: the cumulative incidence over the wave, the observable
   proxy for the attack rate. `segment` measures it from `logincidence_mean` over the whole series. The new
@@ -74,6 +82,14 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
     are at most 1.07-fold, and the real starts at least 1.57-fold.
   - Both ends of the series bound the rise. At the right end this is the real-time behaviour wanted: a
     start counts once the incidence has risen by the threshold. At the left end it can drop the first start.
+- **`predict(curr, h)` with a number** forecasts the horizons `0:h`, so the forecast starts on the data. R's
+  `forecast(fit, h)` takes `1:h`, as the docstring says.
+- **`IndependentPrior(; positive = LogNormal, wave_size = true)`.** `positive` replaced the positional family,
+  which read as if every marginal were log-normal. It is the family of the positive coordinates only. The
+  fractions keep their Dirichlet, a continuous κ its rescaled Beta, and a discrete κ its Categorical.
+- **`DefaultPrior`'s `spread` is a coefficient of variation** (sd over mean, so `spread = 0.1` is an sd of a
+  tenth of the mean). It applies to every positive coordinate, a sampled lengthscale included, which had a
+  fixed log-scale sd of 0.5. The default `spread = 1` is a log-scale sd of 0.83.
 
 ## Known issues
 
@@ -84,14 +100,33 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
 - **A decline that pauses and resumes cannot be represented** by the four-phase shape. Inside such a pause,
   the rates look like the end of the wave. The GP residual is the defence. The Christmas pause of 2023 may
   be a holiday effect: see TimeSeriesDecompositions' `notes/yearly_seasonal.md`.
-
+- **Isolated divergences.** Across 48 real-time white-noise fits of waves 5–7 (2026-11-26), two had a single
+  divergent transition each, 2 in 192,000, with no consistent location and every R-hat ≤ 1.007. `retcode`
+  is `:Divergent` after one divergence, as Stan warns on any. `NUTS(0.9)` is the usual remedy if needed.
 - **`Areas` with `GPResidual` traps chains (§8.7).** At minimum, throw an error on the combination until
   `Areas` is reparametrised (e.g. per-day log growth). Nothing guards it yet.
 - **The GP can absorb part of the wave (§8.7).** If the backtest suffers, bound l or give it a prior well
-  below the phase durations.
+  below the phase durations. The bound that matters is the shortest sampled phase, not T: under the
+  priors, P(l > T) is about 10⁻⁷. Truncate at a fraction of the shortest phase, with its normalising term
+  added back, as the timing priors do.
 - **GP fits mix more slowly (§8.7).** NUTS(0.9) or more draws fix it.
 
 ## Not implemented
+
+- **Defaults to settle once the package is otherwise ready:** `wave_size = true`, `min_prominence = 0`, and
+  the sampled lengthscale and time parametrisation above.
+- **The wave size beyond the current wave.** The waves `predict` draws after the current one come from the
+  marginals without the size factor.
+- **`post[:wave_size]`** as a posterior quantity next to `:rise` and `:fall`, from each draw and the wave's
+  starting log incidence.
+- **Renaming the package to `EpidemicRates`** (under consideration, 2026-11-26). The `Epi*` prefix is an R
+  habit, and Julia's naming guidelines ask for no abbreviations and clarity over brevity. The name is free
+  in General.
+  - `EpidemicGrowthRates` would say which rates, at some length.
+  - The package is unregistered, so its UUID can stay. GitHub redirects a renamed repository.
+  - To change: `Project.toml`'s name, the module and `src/EpiRates.jl`, every `EpiRates` in docstrings,
+    tests and notes, the repository and the `~/.julia/dev` folder, and the `growth-rate` project's
+    `[deps]`, `[sources]` and `using EpiRates`.
 
 - **MAP:** `fit(model, wave; method = MAP())` through Turing's `maximum_a_posteriori` (§5).
 - **TimeSeriesDecompositions package extension:** `segment` straight from a decomposition (§9 step 5).
@@ -126,5 +161,9 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
 ## Elsewhere
 
 - DelayDynamics and TimeSeriesDecompositions should adopt the plot API above. The changes are written up
-  in each repo's `notes/plot_api_update.md` (untracked).
+  in each repo's `notes/plot_api_update.md` (untracked). The `label` rule, the faded Forecast median and
+  the opaque legend entries came later, and are not in those notes yet.
+- TimeSeriesDecompositions' `notes/yearly_seasonal.md` (untracked) proposes a yearly seasonal (period
+  365.25, not leap days removed, which breaks the weekly component) or a holiday regressor, with an
+  experiment to choose between them.
 - The three open Dependabot PRs (#1–#3) bump GitHub Actions versions. They are unreviewed.

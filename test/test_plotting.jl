@@ -19,14 +19,14 @@ const z90, z50 = 1.6448536269514722, 0.6744897501960817
           three[1].plotattributes[:fillalpha] == 1 / 8
 
     series = recipe(CURR)
-    @test labels(series) == ["Data", "", "", "Estimate", "", "", "Forecast"]   # no growth-rate error, no bands
-    forecast = series[end]
+    @test labels(series) == ["Data", "", "", "Estimate", "", "", "", "Forecast"]   # no growth-rate error, no bands
+    forecast = series[end - 1]                                   # the median; its legend entry is last
     @test forecast.plotattributes[:seriescolor] == 1 &&
           forecast.plotattributes[:linestyle] == :dot
     @test first(forecast.args[1]) == 30
     @test abs(last(forecast.args[1]) - median(vec(CURR[:T]))) ≤ 1
     @test all(≈(1), diff(forecast.args[1]))                     # white noise at the data's daily step
-    band(next) = recipe(CURR; nextwave = next)[end - 1].plotattributes[:fillrange]
+    band(next) = recipe(CURR; nextwave = next)[end - 2].plotattributes[:fillrange]
     @test band(WaveParams(θtrue; A_peak = 0.03)) != band(nothing)   # the plotted forecast uses the next wave
     smooth = only(filter(s -> get(s.plotattributes, :label, "") == "Estimate", recipe(CURR; residual = false)))
     tg, med = smooth.args
@@ -38,7 +38,7 @@ end
     fc = predict(CURR, -7:20; nextwave = nothing)
     s = fc.wave.logincidence_std
     series = recipe(fc)                                          # the incidence by default
-    @test labels(series) == ["", "", "Data", "", "", "Estimate", "", "", "Forecast"]
+    @test labels(series) == ["", "", "Data", "", "", "Estimate", "", "", "", "Forecast"]
     @test series[6].args[1] == 23:30 && series[9].args[1] == 30:50
     # One colour; the Estimate solid, the Forecast dotted with bands at 2/3 of the opacity.
     @test series[6].plotattributes[:seriescolor] ==
@@ -55,12 +55,44 @@ end
           series[1].plotattributes[:fillalpha] == 1 / 6
     @test recipe(fc, :logincidence)[3].args == (T30, LOGX30)
     rates = recipe(fc, :growth_rate)
-    @test labels(rates) == ["Data", "", "", "Estimate", "", "", "Forecast"]   # no growth-rate error, no bands
+    @test labels(rates) == ["Data", "", "", "Estimate", "", "", "", "Forecast"]   # no growth-rate error, no bands
     @test rates[1].args == (T30, CURR.wave.growth_rate_mean)
     @test_throws ArgumentError recipe(fc, :T_zero)
     @test labels(recipe(predict(CURR, 0:20; nextwave = nothing))) ==
-          ["", "", "Data", "", "", "Forecast"]
+          ["", "", "Data", "", "", "", "Forecast"]
     @test labels(recipe(predict(PAST3_POSTS[1]))) == ["", "", "Data", "", "", "Estimate"]   # a hindcast
+end
+
+@testset "a user's label names the plot once" begin
+    fc = predict(CURR, -7:20; nextwave = nothing)
+    lab = "Wave 1"
+    # On the Forecast's median (dotted) if any, or else the Estimate's; or else the samples, or else the data.
+    @test labels(recipe(fc; label = lab)) == ["", "", "", "", "", "", "", "", "", lab]
+    @test labels(recipe(fc; label = lab, intervals = false, samples = 4)) ==
+          ["", "", "", "", lab]
+    @test labels(recipe(fc; label = lab, intervals = false)) == [lab]
+    @test labels(recipe(CURR; label = lab)) == ["", "", "", "", "", "", "", lab]
+    @test labels(recipe(predict(CURR, 0:20; nextwave = nothing); label = lab)) ==
+          ["", "", "", "", "", "", lab]                                # a forecast alone
+    @test labels(recipe(PAST3_POSTS[1]; label = lab)) == ["", "", "", lab]   # rates without error bands
+    hindcast = predict(PAST3_POSTS[1])
+    @test labels(recipe(hindcast; label = lab)) == ["", "", "", "", "", lab]  # its Forecast is a point
+    @test labels(recipe(hindcast; label = lab, intervals = false, samples = 4)) ==
+          ["", "", lab]   # dots, samples, the entry
+    @test count(!isempty, labels(recipe(fc, :growth_rate; label = lab))) ==
+          count(!isempty, labels(recipe(fc, :logincidence; label = lab))) == 1   # every quantity
+    # The Forecast's median is as light as its bands, with its legend entry on an empty series of full
+    # opacity, so that every entry is opaque; the Estimate's median keeps its full opacity and its entry.
+    series = recipe(fc)
+    entry(name) = findfirst(s -> s.plotattributes[:label] == name, series)
+    i = entry("Forecast")
+    @test series[i - 1].plotattributes[:linealpha] ≈ 2 / 3 &&
+          series[i - 1].plotattributes[:label] == ""
+    @test series[i].plotattributes[:linealpha] == 1 && all(isnan, series[i].args[2])
+    @test series[i].plotattributes[:linestyle] == :dot
+    @test get(series[entry("Estimate")].plotattributes, :linealpha, 1) == 1
+    i = findfirst(==(lab), labels(recipe(fc; label = lab)))
+    @test recipe(fc; label = lab)[i].plotattributes[:linealpha] == 1   # a user's label too
 end
 
 @testset "samples and toggles" begin
@@ -68,7 +100,8 @@ end
 
     # samples draws thin lines behind the bands, spread over the draws, with opacity 1/√samples.
     series = recipe(fc; samples = 16)
-    @test labels(series) == ["", "", "Data", "", "", "", "Estimate", "", "", "", "Forecast"]
+    @test labels(series) ==
+          ["", "", "Data", "", "", "", "Estimate", "", "", "", "", "Forecast"]
     lines = series[4]
     @test lines.plotattributes[:linealpha] == 1 / 4 &&
           lines.plotattributes[:linewidth] == 0.5
@@ -80,7 +113,7 @@ end
 
     # intervals: () the median alone, false neither (the label then on an empty series of full opacity), a
     # number one band.
-    @test labels(recipe(fc; intervals = ())) == ["Data", "Estimate", "Forecast"]
+    @test labels(recipe(fc; intervals = ())) == ["Data", "Estimate", "", "Forecast"]
     alone = recipe(fc; intervals = false, samples = 4)
     @test labels(alone) == ["Data", "", "Estimate", "", "Forecast"]
     @test alone[3].plotattributes[:linealpha] == 1 && all(isnan, alone[3].args[2])
@@ -92,7 +125,7 @@ end
           alone[4].plotattributes[:linealpha] ≈ 1 / 3   # Forecast's lighter
     @test labels(recipe(fc; intervals = false)) == ["Data"]
     one = recipe(fc; intervals = 0.9)
-    @test labels(one) == ["", "Data", "", "Estimate", "", "Forecast"] &&
+    @test labels(one) == ["", "Data", "", "Estimate", "", "", "Forecast"] &&
           one[3].plotattributes[:fillalpha] == 1 / 2
     @test labels(recipe(fc; intervals = true)) == labels(recipe(fc))
     @test_throws DomainError recipe(fc; intervals = [0.5, 1.2])
@@ -102,22 +135,22 @@ end
     @test_throws DomainError recipe(fc; intervals = -0.1)
 
     # data: true at the levels of intervals, its own levels, () or 0 the dots alone, false none.
-    @test labels(recipe(fc; data = false)) == ["", "", "Estimate", "", "", "Forecast"]
+    @test labels(recipe(fc; data = false)) == ["", "", "Estimate", "", "", "", "Forecast"]
     @test labels(recipe(fc; data = ())) == labels(recipe(fc; data = 0)) ==
-          ["Data", "", "", "Estimate", "", "", "Forecast"]
+          ["Data", "", "", "Estimate", "", "", "", "Forecast"]
     own = recipe(fc; data = 0.9)
-    @test labels(own) == ["", "Data", "", "", "Estimate", "", "", "Forecast"]
+    @test labels(own) == ["", "Data", "", "", "Estimate", "", "", "", "Forecast"]
     @test own[1].plotattributes[:fillrange] ≈
           exp.(LOGX30 .+ z90 .* fc.wave.logincidence_std)
     @test labels(recipe(fc; intervals = 0.9)) ==
-          ["", "Data", "", "Estimate", "", "Forecast"]   # data follow
+          ["", "Data", "", "Estimate", "", "", "Forecast"]   # data follow
     @test labels(recipe(fc; intervals = false, data = [0.5, 0.9])) == ["", "", "Data"]
     @test labels(recipe(fc; intervals = false, samples = 5, data = false)) ==
           ["", "Estimate", "", "Forecast"]
-    @test labels(recipe(CURR; data = false)) == ["", "", "Estimate", "", "", "Forecast"]
+    @test labels(recipe(CURR; data = false)) == ["", "", "Estimate", "", "", "", "Forecast"]
     @test_throws DomainError recipe(fc; data = 1.5)
     @test labels(recipe(CURR; samples = 10, intervals = ())) ==
-          ["Data", "", "Estimate", "", "Forecast"]
+          ["Data", "", "Estimate", "", "", "Forecast"]
 end
 
 @testset "colours: color the model, markercolor the data" begin
