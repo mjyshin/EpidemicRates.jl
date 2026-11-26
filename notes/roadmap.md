@@ -90,6 +90,10 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
 - **`DefaultPrior`'s `spread` is a coefficient of variation** (sd over mean, so `spread = 0.1` is an sd of a
   tenth of the mean). It applies to every positive coordinate, a sampled lengthscale included, which had a
   fixed log-scale sd of 0.5. The default `spread = 1` is a log-scale sd of 0.83.
+- **Renamed from EpiRates to EpidemicRates (2026-11-26).** The `Epi*` prefix is an R habit, and Julia's
+  naming guidelines ask for no abbreviations and clarity over brevity. The UUID stays, since the package is
+  unregistered. The repository is `mjyshin/EpidemicRates.jl` (GitHub redirects the old URL), the folder is
+  `~/.julia/dev/EpidemicRates`, and the `growth-rate` project takes it by path under the new name.
 
 ## Known issues
 
@@ -119,13 +123,6 @@ numbers below refer to it. Read §8.6c (names) and §8.6d (access rule) before a
   marginals without the size factor.
 - **`post[:wave_size]`** as a posterior quantity next to `:rise` and `:fall`, from each draw and the wave's
   starting log incidence.
-- **The rename from EpiRates to EpidemicRates (2026-11-26) is done inside the repository:** the project name,
-  the module and `src/EpidemicRates.jl`, docstrings, tests and notes. The `Epi*` prefix is an R habit, and
-  Julia's naming guidelines ask for no abbreviations and clarity over brevity. The UUID stays, since the
-  package is unregistered. Outside it, still to do:
-  - rename the GitHub repository to `EpidemicRates.jl` (GitHub redirects the old URL), and update `origin`;
-  - move `~/.julia/dev/EpiRates` to `~/.julia/dev/EpidemicRates`;
-  - in the `growth-rate` project, the `[deps]` and `[sources]` entries and `using EpiRates` in its notebooks.
 
 - **MAP:** `fit(model, wave; method = MAP())` through Turing's `maximum_a_posteriori` (§5).
 - **TimeSeriesDecompositions package extension:** `segment` straight from a decomposition (§9 step 5).
