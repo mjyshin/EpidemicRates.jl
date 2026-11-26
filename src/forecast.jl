@@ -91,7 +91,7 @@ pull of the most recent oscillations. Each draw sets the log incidence there to 
   shorter or scalar `logincidence_std` covers the last observations, as in `segment`. A past wave does not
   end at the analysis date, so it takes its own slice, as `logincidence_mean[post.wave.i]`.
 - `nextwave`: what follows the current wave, wave after wave, as far as the horizons reach: a prior
-  ([`AbstractWavePrior`](@ref EpiRates.AbstractWavePrior)), drawn afresh for each draw; a
+  ([`AbstractWavePrior`](@ref EpidemicRates.AbstractWavePrior)), drawn afresh for each draw; a
   [`WaveParams`](@ref), the same for every draw; or `nothing`, a growth rate of zero after the wave. The
   default is the prior of the fit refitted with the current wave added, if it was fitted to past
   waves, or else the prior of the fit.

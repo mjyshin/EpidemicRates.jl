@@ -1,4 +1,4 @@
-name = "EpiRates"
+name = "EpidemicRates"
 uuid = "d05eb4fc-fb69-4f2b-bff7-b1c26afebb49"
 version = "1.0.0-DEV"
 authors = ["Matthew J. Y. Shin"]

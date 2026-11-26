@@ -1,4 +1,4 @@
-module EpiRates
+module EpidemicRates
 
 ## Dependencies ##
 
@@ -63,4 +63,4 @@ AbstractAmplitudeParametrisation, AbstractTimeParametrisation, AbstractResidual,
 AbstractWave, AbstractWavePrior
 @public marginals, coords, coord_names
 
-end # module EpiRates
+end # module EpidemicRates

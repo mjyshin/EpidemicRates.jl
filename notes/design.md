@@ -1,4 +1,4 @@
-# EpiRates.jl: refactoring design (rev. 3, 2026-11-23)
+# EpidemicRates.jl: refactoring design (rev. 3, 2026-11-23)
 
 This package implements Shin, Paireau & Cauchemez (2026), *Epidemics* 55, 100908: a four-phase growth-rate wave
 model, priors learned from past waves, and real-time forecasting. This note is a plan for rewriting it to the
@@ -72,7 +72,7 @@ differ: the legacy ϵ prior is informative.
 
 ## 2. Scope and naming
 
-**EpiRates owns:**
+**EpidemicRates owns:**
 - the wave shape;
 - the wave parameters;
 - segmentation of one vintage's series into waves;
@@ -81,7 +81,7 @@ differ: the legacy ϵ prior is informative.
 - forecasting and scoring.
 
 **Smoothing is out of scope.** The core takes plain vectors `(t, r)` with optional `σ`. TimeSeriesDecompositions
-plugs in through `ext/EpiRatesTimeSeriesDecompositionsExt.jl`, which also passes on that package's posterior
+plugs in through `ext/EpidemicRatesTimeSeriesDecompositionsExt.jl`, which also passes on that package's posterior
 standard deviation of the rate.
 
 Names are ASCII, and the paper's symbols go in docstrings:
@@ -201,7 +201,7 @@ keeps the bias that `rte` estimated and rev. 1 dropped.
 **API** (rev. 3). Each step's data is limited to vintage τ.
 
 ```julia
-using EpiRates
+using EpidemicRates
 
 ## 1. Input: vintages from any smoother ##
 v = Vintages(τs, ts, logxs, rs)              # ragged; vintage k ends at τs[k]; plain vectors
@@ -309,7 +309,7 @@ example used future vintages.
 ## 7. File layout
 
 ```text
-src/EpiRates.jl              # explicit `using X: a, b`; exports; @public
+src/EpidemicRates.jl              # explicit `using X: a, b`; exports; @public
 src/common.jl                # validation, show helpers
 src/shape.jl                 # g_κ, growth_rate, logincidence, incidence, shape specs, amplitude coords
 src/inference/wavemodel.jl   # AbstractWavePrior, WaveModel
@@ -327,7 +327,7 @@ src/wis.jl                   # copied from DelayDynamics/src/evaluation/wis.jl w
 src/backtest.jl              # real-time loop over vintages ≤ τ; scores (E1–E5)
 src/data/vintages.jl         # Vintages, RateSeries
 src/plotting.jl              # RecipesBase recipes
-ext/EpiRatesTimeSeriesDecompositionsExt.jl
+ext/EpidemicRatesTimeSeriesDecompositionsExt.jl
 test/{runtests, test_shape, test_transforms, test_inference, test_forecast, test_golden, test_quality}.jl
 ```
 

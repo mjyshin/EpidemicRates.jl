@@ -1,4 +1,4 @@
-using EpiRates: KAPPA_RANGE, _profile, coords
+using EpidemicRates: KAPPA_RANGE, _profile, coords
 using ForwardDiff: ForwardDiff
 using QuadGK: quadgk
 
@@ -145,7 +145,7 @@ end
     @test c.T == 65
     a = coords(Areas(), θ0)
     @test a.rise ≈ logincidence(θ0, 39)
-    @test all(EpiRates._amplitudes(Areas(), a, θ0.Δ, θ0.κ) .≈ (θ0.A_peak, θ0.A_trough))
+    @test all(EpidemicRates._amplitudes(Areas(), a, θ0.Δ, θ0.κ) .≈ (θ0.A_peak, θ0.A_trough))
 end
 
 @testset "shape specifications" begin

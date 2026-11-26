@@ -1,4 +1,4 @@
-using EpiRates
+using EpidemicRates
 using Test
 
 # Test groups, as in SciML packages: GROUP=Core (the default) checks exact results and that the pieces fit
@@ -9,7 +9,7 @@ const GROUP = get(ENV, "GROUP", "Core")
 GROUP in ("Core", "Statistical", "Quality", "All") ||
     error("unknown GROUP $GROUP; use Core, Statistical, Quality or All.")
 
-@testset "EpiRates.jl" begin
+@testset "EpidemicRates.jl" begin
     if GROUP in ("Core", "Statistical", "All")
         include("setup.jl")
     end
