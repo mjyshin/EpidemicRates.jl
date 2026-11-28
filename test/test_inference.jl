@@ -90,7 +90,9 @@ end
 @testset "DefaultPrior's spread is the coefficient of variation" begin
     w = PAST3[1]
     for spread in (0.1, 1.0)
-        m = EpidemicRates.marginals(DefaultPrior(; spread), WaveModel(; residual = GPResidual()), w)
+        m = EpidemicRates.marginals(
+            DefaultPrior(; spread), WaveModel(;
+                residual = GPResidual()), w)
         @test all(std(m[k]) / mean(m[k]) ≈ spread
         for k in (:A_peak, :A_trough, :Δ1, :Δ4, :ϵ, :l))
         @test median(m[:l]) ≈ w.T / 12 && median(m[:Δ1]) ≈ w.T / 4
@@ -109,19 +111,33 @@ end
     @test !haskey(legacy.marginals, :wave_size) && legacy.marginals == PRIOR3.marginals
     @test !haskey(EpidemicRates._with_wave(legacy, CURR_PRIOR).marginals, :wave_size)
 
-    # With an exact start level, the size enters as the density of the log size, logpdf(d, s) + log s.
+    # With an exact level, the size enters as the density of the log size, logpdf(d, s) + log s. The size is
+    # the observed incidence to the last observation (a trapezoid, as `segment` measures past waves), plus the
+    # model's incidence from there to the wave's end, through the last observed level (as `predict` continues).
     exact = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0)
     model = WaveModel(; SMALL..., prior)
     x = rand(Xoshiro(3), turing_model(model, exact))
     unsized = WaveModel(; SMALL..., prior = legacy)
     r = returned(turing_model(model, exact), x)
     θ = EpidemicRates._draw(Xoshiro(1), model.amplitudes, r)
-    s = cumulative_incidence(θ, duration(θ); anchor = (first(T30), exp(first(LOGX30))))
+    X30 = exp.(LOGX30)
+    observed = first(T30) * first(X30) +
+               sum(diff(T30) .* (X30[2:end] .+ X30[1:(end - 1)]) ./ 2)
+    anchor = (last(T30), last(X30))
+    s = observed + cumulative_incidence(θ, duration(θ); anchor) -
+        cumulative_incidence(θ, last(T30); anchor)
     @test logjoint(turing_model(model, exact), x) -
           logjoint(turing_model(unsized, exact), x) ≈
           logpdf(prior.marginals.wave_size, s) + log(s)
     @test logjoint(turing_model(model, CurrentWave(R30, T30)), x) ==       # no log incidence: no size
           logjoint(turing_model(unsized, CurrentWave(R30, T30)), x)
+
+    # When the log incidence is the model's own, the size is the model's whole-wave size, as before.
+    own = log(100) .+ [logincidence(θ, t) for t in T30]
+    w_own = CurrentWave(R30, T30; logincidence_mean = own)
+    ls = EpidemicRates._log_wave_size(w_own, model.amplitudes, r.a, r.Δ, θ.κ, last(own),
+        EpidemicRates._log_observed_size(w_own))
+    @test exp(ls) ≈ cumulative_incidence(θ, duration(θ); anchor = (0, 100)) rtol = 1e-3
 
     # A prior on much larger waves than this one makes the fitted wave last longer.
     truth = cumulative_incidence(θtrue, duration(θtrue); anchor = (0, 100))
@@ -129,5 +145,5 @@ end
     w = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0.05)
     post = fit(WaveModel(; SMALL..., prior = big), w; rng = Xoshiro(65))
     @test median(post[:T]) > median(CURR_PRIOR[:T]) + 10
-    @test "Parameter(logincidence_start_z)" in string.(keys(post.chain))   # the start level is sampled
+    @test "Parameter(logincidence_last_z)" in string.(keys(post.chain))    # the last level is sampled
 end

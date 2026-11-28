@@ -135,27 +135,44 @@ _discrete(s::DiscreteShape, p) = (s.κ, log.(probs(p.κ)))
 ## Wave size ##
 
 # A current wave is fitted under the prior's `wave_size` when it has one and the wave's log incidence is
-# known: the wave's size is then the cumulative incidence of the model through the log incidence at the
-# first observation, which is sampled from its trend uncertainty when that is positive.
+# known. Its size is then measured as `segment` measures a past wave's and as `predict` continues it: the
+# observed incidence up to the last observation, a trapezoidal integral of the estimated log incidence, plus
+# the model's incidence from there to the end of the wave, started from the log incidence at the last
+# observation. That level is sampled from its trend uncertainty when that is positive.
 _sized(w::CurrentWave, p) = haskey(p, :wave_size) && !isnothing(w.logincidence_mean)
 _sized(::PastWave, _) = false
 
-# The log size of the wave from the log incidence `logx1` at its first observation.
-function _log_wave_size(w, amps, a, Δ, κ, logx1)
+# log ∫₀^tlast x: the trapezoid over the observations, and the first observed level back to the start.
+function _log_observed_size(w)
+    t, x = w.t, exp.(w.logincidence_mean)
+    s = first(t) * first(x)
+    for i in 2:length(t)
+        s += (t[i] - t[i - 1]) * (x[i] + x[i - 1]) / 2
+    end
+    return log(s)
+end
+
+# The log size of the wave: the observed part `logobs`, plus the model's incidence from the last observation,
+# at log level `logxlast`, to the end of the wave.
+function _log_wave_size(w, amps, a, Δ, κ, logxlast, logobs)
     A_peak, A_trough = _amplitudes(amps, a, Δ, κ)
-    return logx1 - _logincidence(A_peak, A_trough, Δ, κ, first(w.t)) +
-           _log_cumulative(A_peak, A_trough, Δ, κ, sum(Δ))
+    tl = last(w.t)
+    lT = _log_cumulative(A_peak, A_trough, Δ, κ, sum(Δ))
+    ll = _log_cumulative(A_peak, A_trough, Δ, κ, tl)
+    lT > ll || return logobs
+    return logaddexp(logobs,
+        logxlast - _logincidence(A_peak, A_trough, Δ, κ, tl) + lT + log1mexp(ll - lT))
 end
 
 # The density of the log size under the marginal `d` of the size, logpdf(d, s) + log s: the density of the
 # size itself would add the Jacobian 1/s, a pull towards small waves that the past waves do not show.
 _size_logdensity(d, logs) = logpdf(d, exp(logs)) + logs
 
-@model function _start_level(w)
-    μ, σ = first(w.logincidence_mean), first(w.logincidence_std)
+@model function _last_level(w)
+    μ, σ = last(w.logincidence_mean), last(w.logincidence_std)
     σ > 0 || return μ
-    logincidence_start_z ~ Normal()                 # non-centred: the data barely inform it
-    return μ + σ * logincidence_start_z
+    logincidence_last_z ~ Normal()                  # non-centred: the data barely inform it
+    return μ + σ * logincidence_last_z
 end
 
 ## Wave ##
@@ -173,9 +190,10 @@ end
         l = nothing
     end
     if _sized(w, p)
-        logx1 ~ to_submodel(_start_level(w), false)
+        logxlast ~ to_submodel(_last_level(w), false)
+        logobs = _log_observed_size(w)
         sized = κ -> _size_logdensity(p.wave_size,
-            _log_wave_size(w, m.amplitudes, a, Δ, κ, logx1))
+            _log_wave_size(w, m.amplitudes, a, Δ, κ, logxlast, logobs))
     else
         sized = κ -> 0.0
     end
