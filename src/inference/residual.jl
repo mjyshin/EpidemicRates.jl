@@ -94,7 +94,8 @@ _solve(S::_Spectral, e, ϵ) = S.W' * ((S.W * e) ./ (ϵ^2 .* S.λ .+ 1))
     fit(residual::GPResidual, posteriors; l = nothing)
 
 Estimate the lengthscale `l` by maximum marginal likelihood (type II), pooled over the waves of
-`posteriors` at their posterior median shapes and amplitudes `ϵ`, and return the fitted `GPResidual`. The
+`posteriors`, and return the fitted `GPResidual`. Each wave enters with its residuals summarised over the
+draws, the median at each time of the residuals of each draw's wave, and the median of its amplitude `ϵ`. The
 posteriors may come from a white or a GP residual; refitting the waves with the result and estimating again
 refines it. `l`, or the residual's own, gives the starting value; give one for a kernel without a
 state-space form, as `fit(GPResidual(SqExponentialKernel(); l = 5), posteriors)`.
@@ -102,8 +103,8 @@ state-space form, as `fit(GPResidual(SqExponentialKernel(); l = 5), posteriors)`
 function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Nothing, Real} = nothing)
     isempty(posts) && throw(ArgumentError("no posteriors to fit the residual to."))
     data = map(posts) do post
-        m = median(post)
-        (post.wave, _residuals(post.wave, WaveParams(m)), m.ϵ)
+        E = reduce(hcat, [_residuals(post.wave, θ) for θ in vec(post.wave_params)])
+        (post.wave, vec(median(E; dims = 2)), median(vec(post[:ϵ])))
     end
     l0 = something(l, r.l, 5 * median(diff(first(data)[1].t)))
     nlml(x) = -sum(data) do (w, e, ϵ)

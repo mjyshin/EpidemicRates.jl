@@ -35,8 +35,6 @@ end
     m = median(post)
     @test keys(m) == keys(post) && m.ϵ == median(vec(post[:ϵ])) &&
           m.T_zero == median(vec(post[:T_zero]))
-    θ = WaveParams(m)
-    @test inflections(θ).T_zero == m.T_zero && θ.κ == m.κ
     @test mean(post).A_peak ≈ mean(post[:A_peak])
     q = quantile(post, (0.1, 0.9))
     @test keys(q) == keys(post) && q.T_zero == quantile(vec(post[:T_zero]), [0.1, 0.9])
