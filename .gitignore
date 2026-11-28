@@ -1,1 +1,5 @@
 /Manifest*.toml
+
+# Working notes and experiments stay local
+/notes
+/experiments
