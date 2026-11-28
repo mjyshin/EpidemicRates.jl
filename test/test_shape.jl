@@ -1,4 +1,4 @@
-using EpidemicRates: KAPPA_RANGE, _profile, coords
+using EpidemicRates: KAPPA_RANGE, _profile
 using ForwardDiff: ForwardDiff
 using QuadGK: quadgk
 
@@ -137,22 +137,10 @@ end
     @test g ≈ fd rtol = 1e-6
 end
 
-@testset "coordinates" begin
-    @test coords(Durations(), θ0) == (Δ1 = 21.0, Δ2 = 18.0, Δ3 = 15.0, Δ4 = 11.0)
-    @test coords(InflectionTimes(), θ0) == inflections(θ0)
-    c = coords(Fractions(), θ0)
-    @test sum(c.fractions) ≈ 1
-    @test c.T == 65
-    a = coords(Areas(), θ0)
-    @test a.rise ≈ logincidence(θ0, 39)
-    @test all(EpidemicRates._amplitudes(Areas(), a, θ0.Δ, θ0.κ) .≈ (θ0.A_peak, θ0.A_trough))
-end
-
 @testset "shape specifications" begin
     @test WaveModel(; shape = 1).shape == FixedShape(1.0)
     @test WaveModel().shape isa ContinuousShape
-    @test WaveModel(WaveModel(); shape = DiscreteShape()).shape isa DiscreteShape
+    @test WaveModel(WaveModel(); shape = 0.5).shape == FixedShape(0.5)
     @test_throws DomainError FixedShape(2)
-    @test_throws ArgumentError DiscreteShape([0.0, 0.0])
     @test_throws DomainError ContinuousShape(0.5, 0.2)
 end

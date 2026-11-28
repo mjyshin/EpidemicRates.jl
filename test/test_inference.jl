@@ -1,4 +1,4 @@
-using Distributions: Categorical, logpdf, ncategories
+using Distributions: logpdf
 using DynamicPPL: logjoint, returned
 
 @testset "wave validation" begin
@@ -17,8 +17,7 @@ end
           post.stats == (divergences = post.stats.divergences,
               ndraws = 100, nchains = 2) && post.retcode isa Symbol
     @test keys(post) ==
-          (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4,
-        :rise, :fall, :κ, :ϵ)
+          (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4, :κ, :ϵ)
     @test size(post[:T_zero]) == (100, 2) && all(≈(post.wave.T), post[:T])   # a past wave's T is observed
     @test post[:Δ1] == post[:T_peak] && post[:T_zero] ≈ post[:Δ1] .+ post[:Δ2]
     @test post[:T_zero] == map(θ -> inflections(θ).T_zero, post.wave_params)
@@ -77,14 +76,10 @@ end
     w = CURR_PRIOR.wave
     @test_throws ArgumentError fit(WaveModel(), w)                    # a current wave needs a duration prior
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), w)
-    @test_throws ArgumentError fit(WaveModel(; times = InflectionTimes(), prior = PRIOR3), w)
-    grid = WaveModel(; shape = DiscreteShape(), SMALL...)
-    discrete = fit(IndependentPrior(), [fit(grid, p.wave; rng = Xoshiro(30))
-                                        for p in PAST3_POSTS[1:2]])
-    @test discrete.marginals.κ isa Categorical && ncategories(discrete.marginals.κ) == 5
-    @test_throws ArgumentError fit(WaveModel(; prior = discrete), w)
-    @test_throws ArgumentError fit(WaveModel(grid; prior = PRIOR3), w)
-    @test sum(shape_weights(fit(grid, PAST3[1]; rng = Xoshiro(6)))) ≈ 1
+    @test_throws ArgumentError fit(WaveModel(; residual = GPResidual(), prior = PRIOR3), w)  # no l
+    fixed = fit(IndependentPrior(), PAST3_POSTS[1:2]; model = WaveModel(; shape = 1))
+    @test !haskey(fixed.marginals, :κ)                               # a fixed κ has no marginal
+    @test_throws ArgumentError fit(WaveModel(; prior = fixed), w)     # but a continuous κ needs one
 end
 
 @testset "DefaultPrior's spread is the coefficient of variation" begin
@@ -119,7 +114,7 @@ end
     x = rand(Xoshiro(3), turing_model(model, exact))
     unsized = WaveModel(; SMALL..., prior = legacy)
     r = returned(turing_model(model, exact), x)
-    θ = EpidemicRates._draw(Xoshiro(1), model.amplitudes, r)
+    θ = WaveParams(r.A_peak, r.A_trough, r.Δ, r.κ)
     X30 = exp.(LOGX30)
     observed = first(T30) * first(X30) +
                sum(diff(T30) .* (X30[2:end] .+ X30[1:(end - 1)]) ./ 2)
@@ -135,7 +130,7 @@ end
     # When the log incidence is the model's own, the size is the model's whole-wave size, as before.
     own = log(100) .+ [logincidence(θ, t) for t in T30]
     w_own = CurrentWave(R30, T30; logincidence_mean = own)
-    ls = EpidemicRates._log_wave_size(w_own, model.amplitudes, r.a, r.Δ, θ.κ, last(own),
+    ls = EpidemicRates._log_wave_size(w_own, r.A_peak, r.A_trough, r.Δ, θ.κ, last(own),
         EpidemicRates._log_observed_size(w_own))
     @test exp(ls) ≈ cumulative_incidence(θ, duration(θ); anchor = (0, 100)) rtol = 1e-3
 

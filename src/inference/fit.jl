@@ -19,8 +19,7 @@ end
     fit(model::WaveModel, wave::AbstractWave; rng = Random.default_rng(), progress = false)
 
 Sample the posterior of the wave's shape with `model.nchains` chains of `model.ndraws` draws (threaded
-when Julia has several threads) and return a [`WavePosterior`](@ref). For a [`DiscreteShape`](@ref),
-each draw's `κ` is drawn from its conditional weights.
+when Julia has several threads) and return a [`WavePosterior`](@ref).
 
 Fit several waves by broadcasting, `fit.(model, waves.past)`; a model and a wave broadcast as scalars.
 """
@@ -33,14 +32,13 @@ function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rn
         rng, tm, m.sampler, ensemble, m.ndraws, m.nchains; initial_params = init, progress,
         verbose = false)
     R = Array(returned(tm, chain))
-    draws = map(r -> _draw(rng, m.amplitudes, r), R)
-    weights = m.shape isa DiscreteShape ? mean(softmax(r.lw) for r in R) : nothing
+    draws = map(r -> WaveParams(r.A_peak, r.A_trough, r.Δ, r.κ), R)
     retcode, divergences = _convergence(m, R, chain)
     stats = (; divergences, ndraws = m.ndraws, nchains = m.nchains)
     residual_params = _sampled_l(m.residual) ? map(r -> (ϵ = r.ϵ, l = r.l), R) :
                       m.residual isa GPResidual ? map(r -> (ϵ = r.ϵ, l = m.residual.l), R) :
                       map(r -> (ϵ = r.ϵ,), R)
-    return WavePosterior(m, w, retcode, stats, chain, draws, residual_params, weights)
+    return WavePosterior(m, w, retcode, stats, chain, draws, residual_params)
 end
 
 # Start a chain at the most probable of `k` prior draws. Turing's default, uniform(-2, 2) in the
@@ -52,23 +50,16 @@ function _initial(rng, tm; k = 20)
     return InitFromParams(draws[argmax(replace(lp, NaN => -Inf))])
 end
 
-function _draw(rng, amplitudes, r)
-    k = length(r.lw) == 1 ? 1 : rand(rng, Categorical(softmax(r.lw)))
-    κ = r.κs[k]
-    A_peak, A_trough = _amplitudes(amplitudes, r.a, r.Δ, κ)
-    return WaveParams(A_peak, A_trough, r.Δ, κ)
-end
-
 # Diagnose the sampled coordinates on an unbounded scale: logs, and the logit of a continuous κ.
 function _convergence(m::WaveModel, R::AbstractMatrix, chain)
     κs = m.shape isa ContinuousShape
     ls = _sampled_l(m.residual)
-    Q = Array{Float64}(undef, size(R)..., length(coord_names(m.amplitudes)) + 5 + ls + κs)
+    Q = Array{Float64}(undef, size(R)..., 7 + ls + κs)
     for j in axes(R, 2), i in axes(R, 1)
 
         r = R[i, j]
-        q = log.((values(r.a)..., r.Δ..., r.ϵ, (ls ? (r.l,) : ())...))
-        Q[i, j, :] .= κs ? (q..., _unit_logit(m.shape, only(r.κs))) : q
+        q = log.((r.A_peak, r.A_trough, r.Δ..., r.ϵ, (ls ? (r.l,) : ())...))
+        Q[i, j, :] .= κs ? (q..., _unit_logit(m.shape, r.κ)) : q
     end
     rh = rhat(Q)
     divergences = Int(sum(chain[:numerical_error]))

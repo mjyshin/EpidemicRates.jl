@@ -2,15 +2,14 @@ module EpidemicRates
 
 ## Dependencies ##
 
-using Distributions: Beta, Categorical, ContinuousUnivariateDistribution, Dirichlet,
-                     LogNormal, Normal, Uniform,
-                     logccdf, logcdf, logdiffcdf, logpdf, ncategories, probs, truncated
+using Distributions: Beta, ContinuousUnivariateDistribution, LogNormal, Normal, Uniform,
+                     logccdf, logcdf, logpdf, truncated
 using DynamicPPL: @addlogprob!, @model, InitFromParams, logjoint, returned, to_submodel
 using KernelFunctions: ExponentialKernel, Kernel, Matern32Kernel, Matern52Kernel,
                        WhiteKernel, kernelmatrix,
                        with_lengthscale
 using LinearAlgebra: I, Symmetric, cholesky, diag, eigen, issuccess
-using LogExpFunctions: log1mexp, logaddexp, logit, logsumexp, softmax
+using LogExpFunctions: log1mexp, logaddexp, logit
 using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
 using Optim: Optim, NelderMead, optimize
 using Peaks: peakproms
@@ -31,7 +30,6 @@ include("shape.jl")
 include("data/waves.jl")
 include("data/segment.jl")
 
-include("inference/timeparams.jl")
 include("inference/posterior.jl")
 include("inference/statespace.jl")
 include("inference/residual.jl")
@@ -49,18 +47,17 @@ export fit, predict, mean, median, quantile, rhat, ess, summarystats
 export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough,
        incidence_peak
 export growth_rate, logincidence, incidence, cumulative_incidence
-export FixedShape, DiscreteShape, ContinuousShape
-export Durations, InflectionTimes, Fractions, Amplitudes, Areas
+export FixedShape, ContinuousShape
 export PastWave, CurrentWave, Waves, segment
 export DefaultPrior, IndependentPrior
 export WhiteResidual, GPResidual
-export WaveModel, WavePosterior, turing_model, shape_weights
+export WaveModel, WavePosterior, turing_model
 export WaveForecast
 export NUTS
 
 @public AbstractShapeSpec,
-AbstractAmplitudeParametrisation, AbstractTimeParametrisation, AbstractResidual,
+AbstractResidual,
 AbstractWave, AbstractWavePrior
-@public marginals, coords, coord_names
+@public marginals
 
 end # module EpidemicRates
