@@ -289,23 +289,45 @@ const _GUIDES = (
 end
 
 # `plot(w)` draws a wave's growth rates and `plot(w, :logincidence)` or `plot(w, :incidence)` its log
-# incidence or incidence, as plain lines of width 1 on the wave clock, the quantities and guides of
-# `plot(fc, target)`, with no legend entry unless a `label` is given. Their colour is Plots' next, so that
-# waves drawn together tell apart; their errors are not drawn, which `plot(post)` and `plot(fc)` do around
-# the data.
+# incidence or incidence on the wave clock, with the quantities and guides of `plot(fc, target)`, drawn as
+# the Estimate of `plot(post)`: a line of width 3 over central intervals of the data's error at the levels of
+# `intervals` (from `growth_rate_std` or `logincidence_std`; none where it is zero), in colour 1 or the
+# `color` given, and labelled "Data" or the `label` given.
 @recipe f(w::AbstractWave) = (w, :growth_rate)
 
-@recipe function f(w::AbstractWave, target::Symbol)
+@recipe function f(w::AbstractWave, target::Symbol; intervals = _INTERVALS)
     target in keys(_GUIDES) ||
         throw(ArgumentError("plot a wave's :growth_rate, :logincidence or :incidence, not :$target."))
-    y = target === :growth_rate ? w.growth_rate_mean : w.logincidence_mean
-    isnothing(y) &&
+    μ, σ = target === :growth_rate ? (w.growth_rate_mean, w.growth_rate_std) :
+           (w.logincidence_mean, w.logincidence_std)
+    isnothing(μ) &&
         throw(ArgumentError("the wave has no log incidence to plot as :$target; give logincidence_mean."))
-    seriestype --> :path
-    linewidth --> 1
-    label --> ""
+    f = target === :incidence ? exp : identity
+    lv = something(_levels(intervals), Float64[])
+    c = _take_color!(plotattributes)
+    lab = pop!(plotattributes, :label, "Data")
     xguide --> "Time since wave start"
     yguide --> _GUIDES[target]
     legend --> :topright
-    return w.t, target === :incidence ? exp.(y) : copy(y)
+    if any(>(0), σ)
+        for p in lv
+            z = quantile(Normal(), (1 + p) / 2)
+            @series begin
+                seriestype := :path
+                label := ""
+                linewidth := 0
+                fillrange := f.(μ .+ z .* σ)
+                fillalpha --> _alpha(lv)
+                seriescolor := c
+                w.t, f.(μ .- z .* σ)
+            end
+        end
+    end
+    @series begin
+        seriestype := :path
+        label := lab
+        linewidth --> 3
+        seriescolor := c
+        w.t, f.(μ)
+    end
 end

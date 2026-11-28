@@ -169,22 +169,37 @@ end
     @test colour(recipe(CURR; seriescolor = :purple), "Forecast") == [:purple]
 end
 
-@testset "a wave: a line of its data" begin
-    w = PAST3[1]
-    s = only(recipe(w))
-    @test s.args == (w.t, w.growth_rate_mean)
-    @test s.plotattributes[:linewidth] == 1 && s.plotattributes[:seriestype] == :path
-    @test s.plotattributes[:label] == "" && s.plotattributes[:yguide] == "Growth rate"
-    @test s.plotattributes[:xguide] == "Time since wave start"
-    @test !haskey(s.plotattributes, :seriescolor)   # Plots' next colour, so waves drawn together tell apart
-    @test only(recipe(w, :incidence)).args[2] ≈ exp.(w.logincidence_mean)
-    @test only(recipe(w, :logincidence)).args[2] == w.logincidence_mean
-    @test only(recipe(w, :incidence)).plotattributes[:yguide] == "Incidence"
+@testset "a wave: its data as an Estimate" begin
+    w = PastWave(PAST3[1]; growth_rate_std = 0.002)
+    series = recipe(w)
+    @test labels(series) == ["", "", "Data"]
+    line = series[3]
+    @test line.args == (w.t, w.growth_rate_mean)
+    @test line.plotattributes[:linewidth] == 3 && line.plotattributes[:seriescolor] == 1
+    @test line.plotattributes[:yguide] == "Growth rate" &&
+          line.plotattributes[:xguide] == "Time since wave start"
+    @test series[1].plotattributes[:fillrange] ≈ w.growth_rate_mean .+ z90 * 0.002   # widest first
+    @test series[2].plotattributes[:fillrange] ≈ w.growth_rate_mean .+ z50 * 0.002
+    @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 3, (1, 2))   # as the Estimate's bands
+    @test all(i -> series[i].plotattributes[:seriescolor] == 1, (1, 2))
+
+    inc = recipe(w, :incidence)                                       # exp of the log incidence's intervals
+    @test inc[3].args[2] ≈ exp.(w.logincidence_mean) &&
+          inc[3].plotattributes[:yguide] == "Incidence"
+    @test inc[1].plotattributes[:fillrange] ≈ exp.(w.logincidence_mean .+ z90 * 0.05)
+    @test recipe(w, :logincidence)[3].args[2] == w.logincidence_mean
+    @test labels(recipe(PAST3[1])) == ["Data"]                          # no error, no bands
+    @test labels(recipe(w; intervals = false)) == labels(recipe(w; intervals = ())) ==
+          ["Data"]
+    @test labels(recipe(w; intervals = 0.9)) == ["", "Data"]
+
     cw = CURR.wave
-    @test only(recipe(cw, :growth_rate)).args == (cw.t, cw.growth_rate_mean)
-    @test only(recipe(cw; label = "Current", linewidth = 2)).plotattributes[:label] ==
-          "Current"
-    @test only(recipe(cw; linewidth = 2)).plotattributes[:linewidth] == 2
+    @test recipe(cw, :growth_rate)[end].args == (cw.t, cw.growth_rate_mean)
+    custom = recipe(cw, :incidence; label = "Current", seriescolor = :red,
+        linewidth = 2)   # Plots turns `color` into `seriescolor`
+    @test labels(custom) == ["", "", "Current"] &&
+          all(s -> s.plotattributes[:seriescolor] == :red, custom)
+    @test custom[3].plotattributes[:linewidth] == 2
     @test_throws ArgumentError recipe(CURR_PRIOR.wave, :incidence)   # no log incidence
     @test_throws ArgumentError recipe(w, :rate)
 end
