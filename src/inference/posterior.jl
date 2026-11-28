@@ -7,7 +7,9 @@ The result of `fit(model::WaveModel, wave)`. Index it by name for the draws of a
 `ndraws × nchains` as for a Turing chain: `post[:T_zero]`, `post[:κ]`, `post[:ϵ]`; `vec` pools the
 chains. Which quantities there are depends on the model; `keys(post)` lists them, and printing `post`
 shows them with their summaries. `mean`, `median`, `quantile`, `rand` and `summarystats` summarise all of
-them; `WaveParams(median(post))` is a single wave.
+them, each quantity on its own. A function of the wave is summarised over the draws, not evaluated at a
+summary: `growth_rate.(vec(post.wave_params), t')` is a draws × times matrix whose median over the draws
+is the median curve, as `plot(post)` and [`predict`](@ref) draw it.
 
 Public fields, as in a SciML solution:
 
@@ -81,8 +83,9 @@ end
     quantile(post::WavePosterior, p)
 
 Return a `NamedTuple` of the posterior mean, median or quantile `p` of every quantity in `keys(post)`,
-pooled over chains; several levels `p` give a vector for each. `WaveParams(median(post))` is the wave of the medians: medians of ordered quantities are
-ordered, so its inflection times stay valid.
+pooled over chains; several levels `p` give a vector for each. Each entry summarises its quantity alone,
+so together they are not a wave: `median(post).T_zero` is not in general
+`median(post).Δ1 + median(post).Δ2`.
 """
 Statistics.mean(post::WavePosterior) = _summarise(mean, post)
 Statistics.median(post::WavePosterior) = _summarise(median, post)
