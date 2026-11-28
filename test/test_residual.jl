@@ -17,10 +17,9 @@ end
         growth_rate.(θtrue, t) .+ 0.003 .* sin.(t ./ 4), t; growth_rate_std = 0.001,
         growth_rate_bias = 0.0005)
     θ = WaveParams(θtrue; A_peak = 0.05, κ = 0.6)
-    a = (A_peak = θ.A_peak, A_trough = θ.A_trough)
     μ = growth_rate.(θ, t) .+ w.growth_rate_bias
     D = Diagonal(EpidemicRates._error_variance(w))
-    loglik(S, ϵ) = EpidemicRates._loglik(w, Amplitudes(), a, θ.Δ, θ.κ, ϵ, nothing, S)
+    loglik(S, ϵ) = EpidemicRates._loglik(w, θ.A_peak, θ.A_trough, θ.Δ, θ.κ, ϵ, nothing, S)
     for ϵ in (0.001, 0.005)
         K = kernelmatrix(with_lengthscale(Matern52Kernel(), 5.0), t)
         S = EpidemicRates._spectral(GPResidual(; l = 5.0), w)

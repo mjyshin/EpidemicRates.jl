@@ -129,14 +129,13 @@ end
     @test occursin("incidence_peak", sprint(show, MIME"text/plain"(), fc))
 end
 
-@testset "next waves from each time parametrisation" begin
+@testset "next waves drawn from the prior" begin
     rng = Xoshiro(68)
-    for times in (Durations(), InflectionTimes(), Fractions()),
-        amplitudes in (Amplitudes(), Areas())
-
-        model = WaveModel(; times, amplitudes, shape = DiscreteShape())
+    for shape in (ContinuousShape(0, 0.5), 1)
+        model = WaveModel(; shape)
         p = EpidemicRates.marginals(DefaultPrior(), model, PAST3[1])
         θs = [EpidemicRates._draw_wave(rng, (model, p)) for _ in 1:200]
-        @test all(θ -> issorted(values(inflections(θ))) && θ.κ in -1:0.5:1, θs)
+        @test all(θ -> issorted(values(inflections(θ))), θs)
+        @test shape == 1 ? all(θ -> θ.κ == 1, θs) : all(θ -> 0 ≤ θ.κ ≤ 0.5, θs)
     end
 end

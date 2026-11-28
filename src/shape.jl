@@ -155,8 +155,8 @@ end
 """
     AbstractShapeSpec
 
-How a [`WaveModel`](@ref) treats the curvature `κ` of the phase profile: [`FixedShape`](@ref),
-[`DiscreteShape`](@ref) or [`ContinuousShape`](@ref).
+How a [`WaveModel`](@ref) treats the curvature `κ` of the phase profile: [`FixedShape`](@ref) or
+[`ContinuousShape`](@ref).
 """
 abstract type AbstractShapeSpec end
 
@@ -171,23 +171,6 @@ struct FixedShape <: AbstractShapeSpec
         first(KAPPA_RANGE) ≤ κ ≤ last(KAPPA_RANGE) ||
             throw(DomainError(κ, "κ must lie in $KAPPA_RANGE."))
         return new(κ)
-    end
-end
-
-"""
-    DiscreteShape(κ = -1:0.5:1)
-
-Let `κ` take one of the given values, summed out of the likelihood, which keeps the target smooth for
-NUTS and gives the posterior weight of each value ([`shape_weights`](@ref)).
-"""
-struct DiscreteShape <: AbstractShapeSpec
-    κ::Vector{Float64}
-    function DiscreteShape(κ = -1:0.5:1)
-        isempty(κ) && throw(ArgumentError("give at least one κ."))
-        allunique(κ) || throw(ArgumentError("the κ values are repeated."))
-        all(k -> first(KAPPA_RANGE) ≤ k ≤ last(KAPPA_RANGE), κ) ||
-            throw(DomainError(κ, "every κ must lie in $KAPPA_RANGE."))
-        return new(collect(Float64, κ))
     end
 end
 
@@ -208,44 +191,3 @@ end
 
 _shapespec(s::AbstractShapeSpec) = s
 _shapespec(κ::Real) = FixedShape(κ)
-
-## Amplitude parametrisations ##
-
-"""
-    AbstractAmplitudeParametrisation
-
-The coordinates in which the prior on the wave's magnitude is placed: [`Amplitudes`](@ref) or
-[`Areas`](@ref).
-"""
-abstract type AbstractAmplitudeParametrisation end
-
-"""
-    Amplitudes()
-
-Place the prior on the rate amplitudes `A_peak` and `A_trough`.
-"""
-struct Amplitudes <: AbstractAmplitudeParametrisation end
-
-"""
-    Areas()
-
-Place the prior on the log growth of the incidence, `rise = log(x_peak/x₀)` and
-`fall = log(x_peak/x_end)`, instead of on the rate amplitudes.
-"""
-struct Areas <: AbstractAmplitudeParametrisation end
-
-coord_names(::Amplitudes) = (:A_peak, :A_trough)
-coord_names(::Areas) = (:rise, :fall)
-
-coords(::Amplitudes, θ::WaveParams) = (A_peak = θ.A_peak, A_trough = θ.A_trough)
-function coords(::Areas, θ::WaveParams)
-    k = inflections(θ)
-    R_zero = logincidence(θ, k.T_zero)
-    return (rise = R_zero, fall = R_zero - logincidence(θ, k.T))
-end
-
-_amplitudes(::Amplitudes, a, _, _) = (a.A_peak, a.A_trough)
-function _amplitudes(::Areas, a, Δ, κ)
-    G1 = _profile_integral(one(κ), κ)
-    return (a.rise / ((Δ[1] + Δ[2]) * G1), a.fall / ((Δ[3] + Δ[4]) * G1))
-end

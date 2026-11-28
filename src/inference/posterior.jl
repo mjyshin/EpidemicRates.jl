@@ -31,11 +31,6 @@ struct WavePosterior{M, W <: AbstractWave, C, R <: NamedTuple}
     chain::C
     wave_params::Matrix{WaveParams{Float64}}
     residual_params::Matrix{R}
-    shape_weights::Union{Nothing, Vector{Float64}}
-end
-
-function Base.propertynames(::WavePosterior, private::Bool = false)
-    private ? fieldnames(WavePosterior) : Base.front(fieldnames(WavePosterior))
 end
 
 # The amplitude and lengthscale of each draw (the lengthscale `nothing` for a white residual).
@@ -46,13 +41,13 @@ function _l(post)
 end
 
 const _QUANTITIES = (
-    :A_peak, :A_trough, _INFLECTIONS..., _DURATIONS..., :rise, :fall, :κ, :ϵ)
+    :A_peak, :A_trough, _INFLECTIONS..., _DURATIONS..., :κ, :ϵ)
 
 """
     keys(post::WavePosterior)
 
 Return the names of the quantities with posterior draws: the amplitudes, the inflection times, the
-durations, the log growths `rise` and `fall`, the curvature `κ` and the model error `ϵ`.
+durations, the curvature `κ` and the model error `ϵ`.
 """
 Base.keys(post::WavePosterior) = _quantities(typeof(post.model))
 Base.size(post::WavePosterior) = size(post.wave_params)
@@ -69,7 +64,6 @@ end
 function _quantity(θ::WaveParams, name::Symbol)
     name in (:A_peak, :A_trough, :κ) && return getproperty(θ, name)
     name in _INFLECTIONS && return getproperty(inflections(θ), name)
-    name in (:rise, :fall) && return getproperty(coords(Areas(), θ), name)
     return θ.Δ[findfirst(==(name), _DURATIONS)]
 end
 
@@ -151,14 +145,6 @@ end
 
 _percent(p) = (q = 100p; isinteger(q) ? Int(q) : q)
 
-"""
-    shape_weights(post::WavePosterior)
-
-Return the posterior probability of each value of a [`DiscreteShape`](@ref), or `nothing` for any other
-shape specification.
-"""
-shape_weights(post::WavePosterior) = post.shape_weights
-
 function Base.show(io::IO, ::MIME"text/plain", post::WavePosterior)
     t = summarystats(post)
     println(io, "WavePosterior of ", post.wave)
@@ -177,6 +163,4 @@ function Base.show(io::IO, ::MIME"text/plain", post::WavePosterior)
     println(io, line(header))
     foreach(r -> println(io, line(r)), rows)
     print(io, "  fields: model, wave, retcode, stats, chain, wave_params, residual_params")
-    isnothing(post.shape_weights) ||
-        print(io, "\n  shape weights: ", round.(post.shape_weights; digits = 3))
 end

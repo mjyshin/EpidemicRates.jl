@@ -266,29 +266,9 @@ end
 
 _draw_wave(_, θ::WaveParams) = WaveParams{Float64}(θ.A_peak, θ.A_trough, θ.Δ, θ.κ)
 function _draw_wave(rng, (m, p)::Tuple)
-    κ = _draw_shape(rng, m.shape, p)
-    Δ = _draw_times(rng, m.times, p)
-    a = NamedTuple{coord_names(m.amplitudes)}(map(k -> rand(rng, p[k]), coord_names(m.amplitudes)))
-    A_peak, A_trough = _amplitudes(m.amplitudes, a, Δ, κ)
-    return WaveParams(A_peak, A_trough, Δ, κ)
-end
-
-_draw_shape(_, s::FixedShape, _) = s.κ
-_draw_shape(rng, s::DiscreteShape, p) = s.κ[rand(rng, p.κ)]
-_draw_shape(rng, ::ContinuousShape, p) = rand(rng, p.κ)
-
-_draw_times(rng, ::Durations, p) = ntuple(k -> rand(rng, p[_DURATIONS[k]]), 4)
-function _draw_times(rng, ::Fractions, p)
-    f, T = rand(rng, p.fractions), rand(rng, p.T)
-    return ntuple(k -> T * f[k], 4)
-end
-# The product prior restricted to ordered times, by rejection.
-function _draw_times(rng, ::InflectionTimes, p)
-    for _ in 1:100_000
-        k = map(n -> rand(rng, p[n]), _INFLECTIONS)
-        issorted(k; lt = ≤) && return (k[1], k[2] - k[1], k[3] - k[2], k[4] - k[3])
-    end
-    throw(ArgumentError("the prior on the inflection times rarely orders them; check its marginals."))
+    κ = m.shape isa ContinuousShape ? rand(rng, p.κ) : m.shape.κ
+    Δ = ntuple(k -> rand(rng, p[_DURATIONS[k]]), 4)
+    return WaveParams(rand(rng, p.A_peak), rand(rng, p.A_trough), Δ, κ)
 end
 
 function _incidence_peak(fc)
