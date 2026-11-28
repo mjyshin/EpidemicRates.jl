@@ -287,3 +287,25 @@ const _GUIDES = (
         end
     end
 end
+
+# `plot(w)` draws a wave's growth rates and `plot(w, :logincidence)` or `plot(w, :incidence)` its log
+# incidence or incidence, as plain lines of width 1 on the wave clock, the quantities and guides of
+# `plot(fc, target)`, with no legend entry unless a `label` is given. Their colour is Plots' next, so that
+# waves drawn together tell apart; their errors are not drawn, which `plot(post)` and `plot(fc)` do around
+# the data.
+@recipe f(w::AbstractWave) = (w, :growth_rate)
+
+@recipe function f(w::AbstractWave, target::Symbol)
+    target in keys(_GUIDES) ||
+        throw(ArgumentError("plot a wave's :growth_rate, :logincidence or :incidence, not :$target."))
+    y = target === :growth_rate ? w.growth_rate_mean : w.logincidence_mean
+    isnothing(y) &&
+        throw(ArgumentError("the wave has no log incidence to plot as :$target; give logincidence_mean."))
+    seriestype --> :path
+    linewidth --> 1
+    label --> ""
+    xguide --> "Time since wave start"
+    yguide --> _GUIDES[target]
+    legend --> :topright
+    return w.t, target === :incidence ? exp.(y) : copy(y)
+end
