@@ -168,3 +168,23 @@ end
     @test colour(recipe(CURR; seriescolor = :purple), "Estimate") == [:purple]
     @test colour(recipe(CURR; seriescolor = :purple), "Forecast") == [:purple]
 end
+
+@testset "a wave: a line of its data" begin
+    w = PAST3[1]
+    s = only(recipe(w))
+    @test s.args == (w.t, w.growth_rate_mean)
+    @test s.plotattributes[:linewidth] == 1 && s.plotattributes[:seriestype] == :path
+    @test s.plotattributes[:label] == "" && s.plotattributes[:yguide] == "Growth rate"
+    @test s.plotattributes[:xguide] == "Time since wave start"
+    @test !haskey(s.plotattributes, :seriescolor)   # Plots' next colour, so waves drawn together tell apart
+    @test only(recipe(w, :incidence)).args[2] ≈ exp.(w.logincidence_mean)
+    @test only(recipe(w, :logincidence)).args[2] == w.logincidence_mean
+    @test only(recipe(w, :incidence)).plotattributes[:yguide] == "Incidence"
+    cw = CURR.wave
+    @test only(recipe(cw, :growth_rate)).args == (cw.t, cw.growth_rate_mean)
+    @test only(recipe(cw; label = "Current", linewidth = 2)).plotattributes[:label] ==
+          "Current"
+    @test only(recipe(cw; linewidth = 2)).plotattributes[:linewidth] == 2
+    @test_throws ArgumentError recipe(CURR_PRIOR.wave, :incidence)   # no log incidence
+    @test_throws ArgumentError recipe(w, :rate)
+end

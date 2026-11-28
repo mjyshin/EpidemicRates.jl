@@ -10,7 +10,7 @@ using KernelFunctions: ExponentialKernel, Kernel, Matern32Kernel, Matern52Kernel
                        WhiteKernel, kernelmatrix,
                        with_lengthscale
 using LinearAlgebra: I, Symmetric, cholesky, diag, eigen, issuccess
-using LogExpFunctions: logaddexp, logit, logsumexp, softmax
+using LogExpFunctions: log1mexp, logaddexp, logit, logsumexp, softmax
 using MCMCDiagnosticTools: MCMCDiagnosticTools, ess, rhat
 using Optim: Optim, NelderMead, optimize
 using Peaks: peakproms

@@ -51,12 +51,12 @@ end
 # Plots defines this; recipes are applied here without it.
 RecipesBase.is_key_supported(::Symbol) = true
 
-# The series of a recipe, with nested recipes (the data, the trajectories, a forecast's default quantity)
-# expanded as Plots would, and their labels.
+# The series of a recipe, with nested recipes (the data, the trajectories, the default quantity of a forecast
+# or a wave) expanded as Plots would, and their labels.
+const _NESTED = Union{EpidemicRates._DataPlot, EpidemicRates._Trajectories, WaveForecast,
+    EpidemicRates.AbstractWave}
 function recipe(d::AbstractDict, x...)
-    nested(s) = !isempty(s.args) &&
-                first(s.args) isa
-                Union{EpidemicRates._DataPlot, EpidemicRates._Trajectories, WaveForecast}
+    nested(s) = !isempty(s.args) && first(s.args) isa _NESTED
     expand(s) = nested(s) ? recipe(copy(s.plotattributes), s.args...) : [s]
     return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x...)); init = Any[])
 end

@@ -82,8 +82,9 @@ does with the current wave.
   [`WaveModel`](@ref).
 
 An optional marginal `wave_size` on the cumulative incidence of a whole wave links the wave's shape to
-the level it starts from: a current wave fitted under it must reach a plausible size from its observed
-start, so a wave that starts low grows for longer. Fitting sets it when at least two of the past waves
+the level it has reached: a current wave's size is its observed incidence so far, plus the model's incidence
+from its last observation to its end, so a wave must reach a plausible size from where it stands now. This
+measures the current wave as [`segment`](@ref) measures the past waves, and as [`predict`](@ref) continues it. Fitting sets it when at least two of the past waves
 have a `wave_size` (which [`segment`](@ref) measures given the log incidence), unless
 `wave_size = false`. It applies to a [`CurrentWave`](@ref) with `logincidence_mean`, and is ignored
 otherwise.
