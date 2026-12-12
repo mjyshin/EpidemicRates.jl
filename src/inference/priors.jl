@@ -6,14 +6,15 @@
 Weakly informative prior scaled by the data, log-normal in every positive coordinate, with medians:
 
 - the amplitudes: half the range `a` of the rates;
-- the durations: equal phases, a quarter of the duration scale `D` each;
+- the duration `T`: the duration scale `D`;
 - `ϵ`: a tenth of `a`;
 - a sampled lengthscale of a [`GPResidual`](@ref): `D/12`, a third of a phase, so that the residual
   stays below the scale of the phases.
 
 `spread` is the coefficient of variation of each, its standard deviation over its mean, so
 `spread = 0.1` is a standard deviation of a tenth of the mean; the log-scale standard deviation is
-`√log(1 + spread²)`. The bounded `κ` is uniform on its interval. A [`PastWave`](@ref) sets the
+`√log(1 + spread²)`. The timing fractions `p_peak`, `p_zero` and `p_trough` are `Beta(2, 2)`, centred
+on equal phases, and the bounded `κ` is uniform on its interval. A [`PastWave`](@ref) sets the
 duration scale to its `T`; a [`CurrentWave`](@ref) needs `duration`.
 """
 struct DefaultPrior <: AbstractWavePrior
@@ -44,8 +45,8 @@ function marginals(p::DefaultPrior, m::WaveModel, w::AbstractWave)
     ln(m) = LogNormal(log(m), σ)
     l = _sampled_l(m.residual) ? (l = ln(D / 12),) : (;)
     return (;
-        A_peak = ln(a), A_trough = ln(a), Δ1 = ln(D / 4), Δ2 = ln(D / 4), Δ3 = ln(D / 4),
-        Δ4 = ln(D / 4), ϵ = ln(a / 10), l..., _default_shape(m.shape)...)
+        A_peak = ln(a), A_trough = ln(a), T = ln(D), p_peak = Beta(2, 2), p_zero = Beta(2, 2),
+        p_trough = Beta(2, 2), ϵ = ln(a / 10), l..., _default_shape(m.shape)...)
 end
 
 _default_shape(::FixedShape) = (;)
@@ -82,7 +83,7 @@ IndependentPrior(m::NamedTuple) = IndependentPrior(haskey(m, :wave_size), m, not
 function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
     isnothing(p.marginals) &&
         throw(ArgumentError("the prior is unfitted: use fit(IndependentPrior(…), posteriors)."))
-    need = (:A_peak, :A_trough, _DURATIONS..., :ϵ,
+    need = (:A_peak, :A_trough, :T, _FRACTIONS..., :ϵ,
         (_sampled_l(m.residual) ? (:l,) : ())...,
         (m.shape isa FixedShape ? () : (:κ,))...)
     missing_keys = filter(k -> !haskey(p.marginals, k), need)
@@ -103,10 +104,10 @@ end
 """
     fit(prior::IndependentPrior, posteriors; model = first(posteriors).model)
 
-Fit the prior to the pooled posterior draws of past waves, with equal weight per wave: the amplitudes,
-durations, `ϵ` and a sampled `l` each by a log-normal fitted by maximum likelihood, a continuous `κ` by a
-Beta rescaled to its interval, and the `wave_size` by a log-normal on the waves' observed sizes, one per
-wave. With `prior.wave_size = false` the size is left out even when the waves have sizes, and a prior
+Fit the prior to the pooled posterior draws of past waves, with equal weight per wave, each marginal by
+maximum likelihood: the amplitudes, the duration `T`, `ϵ` and a sampled `l` by log-normals, the timing
+fractions by Betas, a continuous `κ` by a Beta rescaled to its interval, and the `wave_size` by a
+log-normal on the waves' observed sizes, one per wave. With `prior.wave_size = false` the size is left out even when the waves have sizes, and a prior
 refitted with a further wave, as [`predict`](@ref) does, keeps the choice.
 """
 function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior};
@@ -131,8 +132,11 @@ function _fit_waves(use_size, model, waves)
         waves)
     θs = reduce(vcat, [w.θ for w in waves])
     ϵs = reduce(vcat, [w.ϵ for w in waves])
-    names = (:A_peak, :A_trough, _DURATIONS...)
+    names = (:A_peak, :A_trough, :T)
     coords = NamedTuple{names}(map(k -> fit(LogNormal, [_quantity(θ, k) for θ in θs]), names))
+    fr = map(_fractions, θs)
+    coords = merge(coords, NamedTuple{_FRACTIONS}(map(
+        k -> fit(Beta, clamp.(getindex.(fr, k), eps(), 1 - eps())), _FRACTIONS)))
     κ = _fit_shape(model.shape, θs)
     l = _sampled_l(model.residual) ?
         (l = fit(LogNormal, reduce(vcat, [w.l for w in waves])),) : (;)

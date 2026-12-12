@@ -3,7 +3,7 @@ module EpidemicRates
 ## Dependencies ##
 
 using Distributions: Beta, ContinuousUnivariateDistribution, LogNormal, Normal, Uniform,
-                     logccdf, logcdf, logpdf, truncated
+                     logccdf, logpdf
 using DynamicPPL: @addlogprob!, @model, InitFromParams, logjoint, returned, to_submodel
 using KernelFunctions: ExponentialKernel, Kernel, Matern32Kernel, Matern52Kernel,
                        WhiteKernel, kernelmatrix,

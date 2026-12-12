@@ -25,7 +25,8 @@ const z90, z50 = 1.6448536269514722, 0.6744897501960817
           forecast.plotattributes[:linestyle] == :dot
     @test first(forecast.args[1]) == 30
     @test abs(last(forecast.args[1]) - median(vec(CURR[:T]))) ≤ 1
-    @test all(≈(1), diff(forecast.args[1]))                     # white noise at the data's daily step
+    @test allequal(round.(diff(forecast.args[1]); digits = 8))  # the GP residual on an even fine grid
+    @test EpidemicRates._forecast_horizons(WhiteResidual(), CURR.wave, 5, 100, true) == 0:5  # white: the data's step
     band(next) = recipe(CURR; nextwave = next)[end - 2].plotattributes[:fillrange]
     @test band(WaveParams(θtrue; A_peak = 0.03)) != band(nothing)   # the plotted forecast uses the next wave
     smooth = only(filter(s -> get(s.plotattributes, :label, "") == "Estimate", recipe(CURR; residual = false)))

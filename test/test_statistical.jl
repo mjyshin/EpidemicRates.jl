@@ -1,7 +1,5 @@
 # Recovery, coverage and convergence, on fits large enough for them. Run after changing the inference.
 
-using Distributions: logpdf
-
 # A wave whose rates carry no information, so the posterior is the (censored) prior.
 function flat(::Type{CurrentWave}; tlast)
     CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, growth_rate_std = 1e3)
@@ -11,7 +9,7 @@ flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, growth_rate_std
 function prior_only(marg, wave; rng = Xoshiro(1))
     prior = IndependentPrior((; A_peak = ln(0.04, 0.3), A_trough = ln(0.04, 0.3), marg...,
         ϵ = ln(0.002, 0.3)))
-    return fit(WaveModel(; shape = 1, prior, ndraws = 2000, nchains = 4), wave; rng)
+    return fit(WaveModel(; shape = 1, residual = WhiteResidual(), prior, ndraws = 2000, nchains = 4), wave; rng)
 end
 
 @testset "censoring: a current wave conditions on T > tlast" begin
@@ -19,27 +17,24 @@ end
     N = 2_000_000
     tlast = 70.0
 
-    m = (Δ1 = ln(15, 0.4), Δ2 = ln(15, 0.4), Δ3 = ln(15, 0.4), Δ4 = ln(15, 0.4))
-    Δ = [rand(rng, m[k], N) for k in keys(m)]
-    keep = sum(Δ) .> tlast
+    m = (T = ln(60, 0.4), p_peak = Beta(2, 2), p_zero = Beta(3, 2), p_trough = Beta(2, 2))
+    T = rand(rng, m.T, N)
+    Tzero = rand(rng, m.p_zero, N) .* T
+    keep = T .> tlast
     post = prior_only(m, flat(CurrentWave; tlast))
     @test post.retcode === :Success
-    @test mean(post[:T_zero]) ≈ mean((Δ[1] .+ Δ[2])[keep]) rtol = 0.02
-    @test mean(post[:T]) ≈ mean(sum(Δ)[keep]) rtol = 0.02
+    @test mean(post[:T_zero]) ≈ mean(Tzero[keep]) rtol = 0.02
+    @test mean(post[:T]) ≈ mean(T[keep]) rtol = 0.02
 end
 
 @testset "a past wave conditions on its observed T" begin
-    rng = Xoshiro(3)
-    N = 2_000_000
     T = 65.0
 
-    m = (Δ1 = ln(15, 0.4), Δ2 = ln(15, 0.4), Δ3 = ln(15, 0.4), Δ4 = ln(15, 0.4))
-    Δ = [rand(rng, m[k], N) for k in (:Δ1, :Δ2, :Δ3)]
-    rest = T .- sum(Δ)
-    w = [r > 0 ? exp(logpdf(m.Δ4, r)) : 0.0 for r in rest]
+    m = (T = ln(60, 0.4), p_peak = Beta(2, 2), p_zero = Beta(3, 2), p_trough = Beta(2, 2))
     post = prior_only(m, flat(PastWave; T))
     @test all(≈(T), post[:T])
-    @test mean(post[:T_zero]) ≈ sum(w .* (Δ[1] .+ Δ[2])) / sum(w) rtol = 0.02
+    @test mean(post[:T_zero]) ≈ mean(m.p_zero) * T rtol = 0.02
+    @test mean(post[:T_peak]) ≈ mean(m.p_peak) * mean(m.p_zero) * T rtol = 0.02
 end
 
 @testset "recovery on a past wave" begin
@@ -84,7 +79,7 @@ end
     rng = Xoshiro(80)
     waves = [gp_wave(WaveParams(θtrue; A_peak = 0.04 + 0.005k, T = 70 + 5k), rng)
              for k in 1:4]
-    white = fit.(WaveModel(; ndraws = 300, nchains = 2), waves; rng = Xoshiro(81))
+    white = fit.(WaveModel(; residual = WhiteResidual(), ndraws = 300, nchains = 2), waves; rng = Xoshiro(81))
     r = fit(GPResidual(), white)
     @test 0.5ψtrue.l < r.l < 2ψtrue.l
 

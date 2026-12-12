@@ -43,13 +43,15 @@ function _l(post)
 end
 
 const _QUANTITIES = (
-    :A_peak, :A_trough, _INFLECTIONS..., _DURATIONS..., :κ, :ϵ)
+    :A_peak, :A_trough, _INFLECTIONS..., _FRACTIONS..., :κ, :ϵ)
 
 """
     keys(post::WavePosterior)
 
 Return the names of the quantities with posterior draws: the amplitudes, the inflection times, the
-durations, the curvature `κ` and the model error `ϵ`.
+timing fractions of the prior (`p_peak = T_peak / T_zero`, `p_zero = T_zero / T`,
+`p_trough = (T_trough - T_zero) / (T - T_zero)`), the curvature `κ`, the model error `ϵ` and a
+sampled lengthscale `l`.
 """
 Base.keys(post::WavePosterior) = _quantities(typeof(post.model))
 Base.size(post::WavePosterior) = size(post.wave_params)
@@ -66,7 +68,7 @@ end
 function _quantity(θ::WaveParams, name::Symbol)
     name in (:A_peak, :A_trough, :κ) && return getproperty(θ, name)
     name in _INFLECTIONS && return getproperty(inflections(θ), name)
-    return θ.Δ[findfirst(==(name), _DURATIONS)]
+    return getproperty(_fractions(θ), name)
 end
 
 function _draw_at(post::WavePosterior, i)
@@ -85,7 +87,7 @@ end
 Return a `NamedTuple` of the posterior mean, median or quantile `p` of every quantity in `keys(post)`,
 pooled over chains; several levels `p` give a vector for each. Each entry summarises its quantity alone,
 so together they are not a wave: `median(post).T_zero` is not in general
-`median(post).Δ1 + median(post).Δ2`.
+`median(post).p_zero * median(post).T`.
 """
 Statistics.mean(post::WavePosterior) = _summarise(mean, post)
 Statistics.median(post::WavePosterior) = _summarise(median, post)

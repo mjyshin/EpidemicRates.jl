@@ -12,15 +12,15 @@ abstract type AbstractResidual end
 """
     WhiteResidual()
 
-Independent misfit, the white kernel: `f(t_i) ~ Normal(0, ϵ²)` independently. The default, and the limit
-`l → 0` of [`GPResidual`](@ref).
+Independent misfit, the white kernel: `f(t_i) ~ Normal(0, ϵ²)` independently. The limit `l → 0` of
+[`GPResidual`](@ref).
 """
 struct WhiteResidual <: AbstractResidual end
 
 """
     GPResidual(kernel = Matern52Kernel(); l = nothing)
 
-Smooth misfit, a Gaussian process with the stationary `kernel` at lengthscale `l`.
+Smooth misfit, a Gaussian process with the stationary `kernel` at lengthscale `l`. The default.
 
 - Without `l`, the lengthscale is sampled with the wave and `ϵ`, with a prior like theirs (scaled to the
   wave by [`DefaultPrior`](@ref), learned from past waves by [`IndependentPrior`](@ref)). The likelihood

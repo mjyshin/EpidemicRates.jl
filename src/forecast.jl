@@ -267,7 +267,7 @@ end
 _draw_wave(_, θ::WaveParams) = WaveParams{Float64}(θ.A_peak, θ.A_trough, θ.Δ, θ.κ)
 function _draw_wave(rng, (m, p)::Tuple)
     κ = m.shape isa ContinuousShape ? rand(rng, p.κ) : m.shape.κ
-    Δ = ntuple(k -> rand(rng, p[_DURATIONS[k]]), 4)
+    Δ = _durations(rand(rng, p.T), rand(rng, p.p_peak), rand(rng, p.p_zero), rand(rng, p.p_trough))
     return WaveParams(rand(rng, p.A_peak), rand(rng, p.A_trough), Δ, κ)
 end
 
