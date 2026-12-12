@@ -1,11 +1,7 @@
 ## Timing ##
 
-# The durations are drawn from their marginals truncated to the region that the data allow, then the
-# truncated mass is added back. The joint is then the product prior restricted to that region, and a
-# current wave is censored at `tlast`. See test/test_inference.jl "censoring".
-
-# Keep a truncation interval valid when a draw sits at its bound in floating point.
-_gap(T, s) = max(T - s, floatmin(float(T)))
+# The timing is the duration `T` and the nested fractions of `_durations`. A past wave observes `T`; a
+# current wave draws it censored at `tlast`. See test/test_statistical.jl "censoring".
 
 # Non-centred draw of `d` restricted to (L, ∞) from u ~ U(0, 1), with the log mass of (L, ∞). The
 # censored coordinate is prior-dominated, and a centred draw pinned near a moving L diverges. A bound
@@ -18,24 +14,21 @@ function _censored(d, L, u)
 end
 
 @model function _timing(p, w::PastWave)
-    T = w.T
-    Δ1 ~ truncated(p.Δ1; upper = T)
-    Δ2 ~ truncated(p.Δ2; upper = _gap(T, Δ1))
-    Δ3 ~ truncated(p.Δ3; upper = _gap(T, Δ1 + Δ2))
-    Δ4 = T - Δ1 - Δ2 - Δ3
-    @addlogprob! (; logprior = logcdf(p.Δ2, _gap(T, Δ1)) + logcdf(p.Δ3, _gap(T, Δ1 + Δ2)),
-        loglikelihood = logpdf(p.Δ4, Δ4))
-    return (Δ1, Δ2, Δ3, Δ4)
+    p_peak ~ p.p_peak
+    p_zero ~ p.p_zero
+    p_trough ~ p.p_trough
+    @addlogprob! (; loglikelihood = logpdf(p.T, w.T))
+    return _durations(w.T, p_peak, p_zero, p_trough)
 end
 
 @model function _timing(p, w::CurrentWave)
-    Δ1 ~ p.Δ1
-    Δ2 ~ p.Δ2
-    Δ3 ~ p.Δ3
-    u_Δ4 ~ Uniform(0, 1)
-    Δ4, lS = _censored(p.Δ4, w.tlast - (Δ1 + Δ2 + Δ3), u_Δ4)
+    p_peak ~ p.p_peak
+    p_zero ~ p.p_zero
+    p_trough ~ p.p_trough
+    u_T ~ Uniform(0, 1)
+    T, lS = _censored(p.T, w.tlast, u_T)
     @addlogprob! (; logprior = lS)
-    return (Δ1, Δ2, Δ3, Δ4)
+    return _durations(T, p_peak, p_zero, p_trough)
 end
 
 ## Wave ##

@@ -110,6 +110,21 @@ function inflections(θ::WaveParams)
     return (T_peak = Δ1, T_zero = Δ1 + Δ2, T_trough = Δ1 + Δ2 + Δ3, T = Δ1 + Δ2 + Δ3 + Δ4)
 end
 
+# The timing as nested fractions, the coordinates of the prior: the zero crossing a fraction `p_zero` of
+# the wave, the rate peak a fraction `p_peak` of the rise, the trough a fraction `p_trough` of the fall.
+const _FRACTIONS = (:p_peak, :p_zero, :p_trough)
+
+function _durations(T, p_peak, p_zero, p_trough)
+    tz = p_zero * T
+    return (p_peak * tz, (1 - p_peak) * tz, p_trough * (T - tz), (1 - p_trough) * (T - tz))
+end
+
+function _fractions(θ::WaveParams)
+    k = inflections(θ)
+    return (p_peak = k.T_peak / k.T_zero, p_zero = k.T_zero / k.T,
+        p_trough = (k.T_trough - k.T_zero) / (k.T - k.T_zero))
+end
+
 """
     duration(θ::WaveParams)
 

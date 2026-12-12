@@ -17,13 +17,15 @@ end
           post.stats == (divergences = post.stats.divergences,
               ndraws = 100, nchains = 2) && post.retcode isa Symbol
     @test keys(post) ==
-          (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :Δ1, :Δ2, :Δ3, :Δ4, :κ, :ϵ)
+          (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :p_peak, :p_zero, :p_trough,
+           :κ, :ϵ, :l)                    # the default GP residual's l
     @test size(post[:T_zero]) == (100, 2) && all(≈(post.wave.T), post[:T])   # a past wave's T is observed
-    @test post[:Δ1] == post[:T_peak] && post[:T_zero] ≈ post[:Δ1] .+ post[:Δ2]
     @test post[:T_zero] == map(θ -> inflections(θ).T_zero, post.wave_params)
     @test post[:ϵ] == map(p -> p.ϵ, post.residual_params)
     @test_throws ArgumentError post[:nope]
-    @test_throws ArgumentError post[:l]                                # a white residual has no lengthscale
+    @test post[:l] == map(p -> p.l, post.residual_params)
+    @test post[:p_zero] ≈ post[:T_zero] ./ post[:T] && post[:p_peak] ≈ post[:T_peak] ./ post[:T_zero]
+    @test post[:p_trough] ≈ (post[:T_trough] .- post[:T_zero]) ./ (post[:T] .- post[:T_zero])
 
     # Fields: the record of the fit and the draws as objects; quantities are indexed by name.
     @test propertynames(post) ==
@@ -59,12 +61,16 @@ end
     @test all(k -> occursin(string(":", k), text), keys(post)) &&
           occursin("residual_params", text)
 
-    fixed = fit(WaveModel(; shape = 1, ndraws = 50, nchains = 2), PAST3[1]; rng = Xoshiro(41))
+    fixed = fit(WaveModel(; shape = 1, residual = WhiteResidual(), ndraws = 50, nchains = 2), PAST3[1];
+        rng = Xoshiro(41))
     @test all(==(1), fixed[:κ]) && isnan(rhat(fixed).κ)
+    @test :l ∉ keys(fixed)
+    @test_throws ArgumentError fixed[:l]                               # a white residual has no lengthscale
 end
 
 @testset "prior from past waves" begin
-    @test keys(PRIOR3.marginals) == (:A_peak, :A_trough, :Δ1, :Δ2, :Δ3, :Δ4, :ϵ, :κ)
+    @test keys(PRIOR3.marginals) == (:A_peak, :A_trough, :T, :p_peak, :p_zero, :p_trough, :ϵ, :l, :κ)
+    @test PRIOR3.marginals.p_zero isa Beta
     @test (minimum(PRIOR3.marginals.κ), maximum(PRIOR3.marginals.κ)) == (-1, 1)
     κs = reduce(vcat, [p[:κ] for p in PAST3_POSTS])
     @test mean(PRIOR3.marginals.κ) ≈ mean(κs) atol = 0.02
@@ -74,7 +80,9 @@ end
     w = CURR_PRIOR.wave
     @test_throws ArgumentError fit(WaveModel(), w)                    # a current wave needs a duration prior
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), w)
-    @test_throws ArgumentError fit(WaveModel(; residual = GPResidual(), prior = PRIOR3), w)  # no l
+    white = fit(IndependentPrior(), PAST3_POSTS[1:2]; model = WaveModel(; residual = WhiteResidual()))
+    @test !haskey(white.marginals, :l)
+    @test_throws ArgumentError fit(WaveModel(; prior = white), w)     # no l for the default GP residual
     fixed = fit(IndependentPrior(), PAST3_POSTS[1:2]; model = WaveModel(; shape = 1))
     @test !haskey(fixed.marginals, :κ)                               # a fixed κ has no marginal
     @test_throws ArgumentError fit(WaveModel(; prior = fixed), w)     # but a continuous κ needs one
@@ -87,8 +95,9 @@ end
             DefaultPrior(; spread), WaveModel(;
                 residual = GPResidual()), w)
         @test all(std(m[k]) / mean(m[k]) ≈ spread
-        for k in (:A_peak, :A_trough, :Δ1, :Δ4, :ϵ, :l))
-        @test median(m[:l]) ≈ w.T / 12 && median(m[:Δ1]) ≈ w.T / 4
+        for k in (:A_peak, :A_trough, :T, :ϵ, :l))
+        @test median(m[:l]) ≈ w.T / 12 && median(m[:T]) ≈ w.T
+        @test all(k -> m[k] == Beta(2, 2), (:p_peak, :p_zero, :p_trough))  # centred on equal phases
     end
 end
 

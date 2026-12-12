@@ -1,7 +1,7 @@
 # Shared helpers and fixtures. The fixtures are small fits (100 draws × 2 chains), made once and reused by
 # the Core tests, which check that the pieces fit together; the Statistical tests make their own, larger fits.
 
-using Distributions: LogNormal
+using Distributions: Beta, LogNormal
 using KernelFunctions: Matern52Kernel, kernelmatrix, with_lengthscale
 using LinearAlgebra: I, cholesky
 using RecipesBase: RecipesBase
