@@ -7,7 +7,8 @@ using DynamicPPL: logjoint, returned
     @test_throws ArgumentError PastWave([0.0, 0.0], [0, 3]; T = 2)
     @test_throws ArgumentError CurrentWave([0.0, 0.0], [0, 3]; tlast = 2)
     @test_throws DomainError CurrentWave([0.0, 0.0], [0, 1]; growth_rate_std = -1)
-    @test_throws DomainError WaveModel(; ndraws = 0)
+    @test_throws DomainError fit(WaveModel(), PAST3[1]; ndraws = 0)
+    @test_throws DomainError fit(WaveModel(), PAST3[1]; nchains = 0)
 end
 
 @testset "posterior interface" begin
@@ -61,7 +62,7 @@ end
     @test all(k -> occursin(string(":", k), text), keys(post)) &&
           occursin("residual_params", text)
 
-    fixed = fit(WaveModel(; shape = 1, residual = WhiteResidual(), ndraws = 50, nchains = 2), PAST3[1];
+    fixed = fit(WaveModel(; shape = 1, residual = WhiteResidual()), PAST3[1]; ndraws = 50, nchains = 2,
         rng = Xoshiro(41))
     @test all(==(1), fixed[:κ]) && isnan(rhat(fixed).κ)
     @test :l ∉ keys(fixed)
@@ -117,9 +118,9 @@ end
     # the observed incidence to the last observation (a trapezoid, as `segment` measures past waves), plus the
     # model's incidence from there to the wave's end, through the last observed level (as `predict` continues).
     exact = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0)
-    model = WaveModel(; SMALL..., prior)
+    model = WaveModel(; prior)
     x = rand(Xoshiro(3), turing_model(model, exact))
-    unsized = WaveModel(; SMALL..., prior = legacy)
+    unsized = WaveModel(; prior = legacy)
     r = returned(turing_model(model, exact), x)
     θ = WaveParams(r.A_peak, r.A_trough, r.Δ, r.κ)
     X30 = exp.(LOGX30)
@@ -145,7 +146,7 @@ end
     truth = cumulative_incidence(θtrue, duration(θtrue); anchor = (0, 100))
     big = IndependentPrior(merge(PRIOR3.marginals, (; wave_size = ln(10truth, 0.1))))
     w = CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0.05)
-    post = fit(WaveModel(; SMALL..., prior = big), w; rng = Xoshiro(65))
+    post = fit(WaveModel(; prior = big), w; SMALL..., rng = Xoshiro(65))
     @test median(post[:T]) > median(CURR_PRIOR[:T]) + 10
     @test "Parameter(logincidence_last_z)" in string.(keys(post.chain))    # the last level is sampled
 end

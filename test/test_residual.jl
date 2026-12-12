@@ -79,8 +79,8 @@ end
         w.growth_rate_mean[1:31], t; growth_rate_std = w.growth_rate_std[1:31],
         logincidence_mean = logx)
     for r in (GPResidual(; ψtrue.l), WhiteResidual())
-        model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65), SMALL...)
-        curr = fit(model, wave; rng = Xoshiro(87))
+        model = WaveModel(; residual = r, prior = DefaultPrior(; duration = 65))
+        curr = fit(model, wave; SMALL..., rng = Xoshiro(87))
         fc = predict(curr, -7:40; nextwave = nothing, rng = Xoshiro(88))
         @test all(≈(logx[end - 7]), fc.logincidence[:, 1])
 
@@ -114,8 +114,8 @@ end
     @test_throws ArgumentError fit(GPResidual(), WavePosterior[])
 
     # Sampled: l is a quantity of the posterior, learned by the prior, drawn in forecasts.
-    model = WaveModel(; residual = GPResidual(), SMALL...)
-    posts = fit.(model, PAST3[1:2]; rng = Xoshiro(92))
+    model = WaveModel(; residual = GPResidual())
+    posts = fit.(model, PAST3[1:2]; SMALL..., rng = Xoshiro(92))
     @test all(p -> :l in keys(p) && all(>(0), p[:l]), posts)
     @test haskey(median(posts[1]), :l) && haskey(rand(posts[1]), :l) &&
           :l in summarystats(posts[1]).name

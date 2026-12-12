@@ -15,26 +15,40 @@ end
 
 ## Fit ##
 
-"""
-    fit(model::WaveModel, wave::AbstractWave; rng = Random.default_rng(), progress = false)
+# The draws per chain by default: a past wave's only fit a prior, a current wave's make the forecast.
+const _NDRAWS_PAST = 250
+const _NDRAWS_CURRENT = 1000
+_ndraws(::PastWave) = _NDRAWS_PAST
+_ndraws(::CurrentWave) = _NDRAWS_CURRENT
 
-Sample the posterior of the wave's shape with `model.nchains` chains of `model.ndraws` draws (threaded
-when Julia has several threads) and return a [`WavePosterior`](@ref).
+"""
+    fit(model::WaveModel, wave::AbstractWave; sampler = NUTS(0.8), ndraws, nchains = 4,
+        rng = Random.default_rng(), progress = false)
+
+Sample the posterior of the wave's shape with `nchains` chains of `ndraws` draws each, after the
+sampler's warm-up, and return a [`WavePosterior`](@ref). The chains run in parallel when Julia has
+several threads (`julia -t 4`), as Turing's `MCMCThreads`. `ndraws` defaults to $(_NDRAWS_PAST) for a
+[`PastWave`](@ref), whose draws only fit a prior, and $(_NDRAWS_CURRENT) for a [`CurrentWave`](@ref),
+whose draws make the forecast. With 250 draws per chain the R-hat of a past wave is noisy and often above
+the 1.01 of `retcode = :Success`, while the prior fitted from the draws barely changes; pass a larger
+`ndraws` to check a past wave's convergence.
 
 Fit several waves by broadcasting, `fit.(model, waves.past)`; a model and a wave broadcast as scalars.
 """
-function fit(m::WaveModel, w::AbstractWave; rng::AbstractRNG = Random.default_rng(),
-        progress::Bool = false)
+function fit(m::WaveModel, w::AbstractWave; sampler = NUTS(0.8), ndraws::Integer = _ndraws(w),
+        nchains::Integer = 4, rng::AbstractRNG = Random.default_rng(), progress::Bool = false)
+    ndraws > 0 || throw(DomainError(ndraws, "ndraws must be positive."))
+    nchains > 0 || throw(DomainError(nchains, "nchains must be positive."))
     tm = turing_model(m, w)
     ensemble = Threads.nthreads() > 1 ? MCMCThreads() : MCMCSerial()
-    init = [_initial(rng, tm) for _ in 1:(m.nchains)]
+    init = [_initial(rng, tm) for _ in 1:nchains]
     chain = sample(
-        rng, tm, m.sampler, ensemble, m.ndraws, m.nchains; initial_params = init, progress,
+        rng, tm, sampler, ensemble, ndraws, nchains; initial_params = init, progress,
         verbose = false)
     R = Array(returned(tm, chain))
     draws = map(r -> WaveParams(r.A_peak, r.A_trough, r.Δ, r.κ), R)
     retcode, divergences = _convergence(m, R, chain)
-    stats = (; divergences, ndraws = m.ndraws, nchains = m.nchains)
+    stats = (; divergences, ndraws, nchains)
     residual_params = _sampled_l(m.residual) ? map(r -> (ϵ = r.ϵ, l = r.l), R) :
                       m.residual isa GPResidual ? map(r -> (ϵ = r.ϵ, l = m.residual.l), R) :
                       map(r -> (ϵ = r.ϵ,), R)
