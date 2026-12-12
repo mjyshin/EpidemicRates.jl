@@ -9,7 +9,7 @@ flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, growth_rate_std
 function prior_only(marg, wave; rng = Xoshiro(1))
     prior = IndependentPrior((; A_peak = ln(0.04, 0.3), A_trough = ln(0.04, 0.3), marg...,
         ϵ = ln(0.002, 0.3)))
-    return fit(WaveModel(; shape = 1, residual = WhiteResidual(), prior, ndraws = 2000, nchains = 4), wave; rng)
+    return fit(WaveModel(; shape = 1, residual = WhiteResidual(), prior), wave; ndraws = 2000, nchains = 4, rng)
 end
 
 @testset "censoring: a current wave conditions on T > tlast" begin
@@ -41,7 +41,7 @@ end
     t, r = synthetic(θtrue, 64)
     w = PastWave(r, t; T = 65)
     for shape in (ContinuousShape(), 1)
-        post = fit(WaveModel(; shape), w; rng = Xoshiro(5))
+        post = fit(WaveModel(; shape), w; ndraws = 1000, rng = Xoshiro(5))
         @test post.retcode === :Success
         @test covers(post[:T_zero], 39)
         shape == 1 && @test covers(post[:A_peak], 0.045)
@@ -54,7 +54,7 @@ end
         θ = WaveParams(; A_peak = 0.045 + 0.003i, A_trough = 0.043, T_peak = 19 + i,
             T_zero = 38 + i, T_trough = 54, T = 64 + 2i)
         t, r = synthetic(θ, duration(θ) - 1; rng = Xoshiro(10 + i))
-        fit(WaveModel(; ndraws = 500), PastWave(r, t; T = duration(θ)); rng = Xoshiro(i))
+        fit(WaveModel(), PastWave(r, t; T = duration(θ)); ndraws = 500, rng = Xoshiro(i))
     end
     prior = fit(IndependentPrior(), past)
     κs = reduce(vcat, [p[:κ] for p in past])
@@ -62,7 +62,7 @@ end
 
     t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
     logx = log(100) .+ logincidence.(θtrue, t)
-    curr = fit(WaveModel(; prior, ndraws = 500), CurrentWave(r, t; logincidence_mean = logx); rng = Xoshiro(21))
+    curr = fit(WaveModel(; prior), CurrentWave(r, t; logincidence_mean = logx); ndraws = 500, rng = Xoshiro(21))
     @test curr.stats.divergences ≤ 2 && maxrhat(curr) ≤ 1.01
     @test covers(curr[:T_zero], 39)
 
@@ -79,12 +79,12 @@ end
     rng = Xoshiro(80)
     waves = [gp_wave(WaveParams(θtrue; A_peak = 0.04 + 0.005k, T = 70 + 5k), rng)
              for k in 1:4]
-    white = fit.(WaveModel(; residual = WhiteResidual(), ndraws = 300, nchains = 2), waves; rng = Xoshiro(81))
+    white = fit.(WaveModel(; residual = WhiteResidual()), waves; ndraws = 300, nchains = 2, rng = Xoshiro(81))
     r = fit(GPResidual(), white)
     @test 0.5ψtrue.l < r.l < 2ψtrue.l
 
     # The residual can hide the trough, so its posterior has a long tail that mixes slowly.
-    posts = fit.(WaveModel(; residual = r), waves; rng = Xoshiro(82))
+    posts = fit.(WaveModel(; residual = r), waves; ndraws = 1000, rng = Xoshiro(82))
     @test all(mixed, posts)
     @test all(p -> 0.5ψtrue.ϵ < median(vec(p[:ϵ])) < 2ψtrue.ϵ, posts)
     @test covers(posts[1][:T_zero], 39)

@@ -72,13 +72,13 @@ const PAST3 = map(1:3) do i
     PastWave(r, t; T = duration(θ), logincidence_mean = log(100) .+ cumsum(r),
         logincidence_std = 0.05)
 end
-const PAST3_POSTS = fit.(WaveModel(; SMALL...), PAST3; rng = Xoshiro(61))
+const PAST3_POSTS = fit.(WaveModel(), PAST3; SMALL..., rng = Xoshiro(61))
 const PRIOR3 = fit(IndependentPrior(), PAST3_POSTS)
 
 # The current wave of θtrue observed to day 30, with its log incidence.
 const T30, R30 = synthetic(θtrue, 30; rng = Xoshiro(62))
 const LOGX30 = log(100) .+ logincidence.(θtrue, T30)
-const CURR = fit(WaveModel(; SMALL..., prior = DefaultPrior(; duration = 65)),
-    CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0.05); rng = Xoshiro(63))
+const CURR = fit(WaveModel(; prior = DefaultPrior(; duration = 65)),
+    CurrentWave(R30, T30; logincidence_mean = LOGX30, logincidence_std = 0.05); SMALL..., rng = Xoshiro(63))
 # The same with the prior from past waves and no log incidence on the wave.
-const CURR_PRIOR = fit(WaveModel(; SMALL..., prior = PRIOR3), CurrentWave(R30, T30); rng = Xoshiro(64))
+const CURR_PRIOR = fit(WaveModel(; prior = PRIOR3), CurrentWave(R30, T30); SMALL..., rng = Xoshiro(64))
