@@ -168,6 +168,39 @@ end
     @test colour(series, "Estimate") == [1]
     @test colour(recipe(CURR; seriescolor = :purple), "Estimate") == [:purple]
     @test colour(recipe(CURR; seriescolor = :purple), "Forecast") == [:purple]
+    # `linecolor` and `fillcolor` take the place of `color` for the model's lines or bands, not the data's.
+    isband(s) = haskey(s.plotattributes, :fillrange)
+    series = recipe(fc; seriescolor = 2, linecolor = :red, fillcolor = :green, samples = 4)
+    model = series[4:end]
+    @test all(s -> s.plotattributes[:seriescolor] == :green, filter(isband, model))
+    @test all(s -> s.plotattributes[:seriescolor] == :red, filter(!isband, model))
+    @test all(s -> s.plotattributes[:seriescolor] == :black, series[1:3]) &&
+          series[1].plotattributes[:fillcolor] == :black
+    @test !any(s -> haskey(s.plotattributes, :linecolor), series)   # not passed on to the data
+    wave = recipe(CURR.wave, :incidence; fillcolor = :green)
+    @test wave[1].plotattributes[:seriescolor] == :green && wave[end].plotattributes[:seriescolor] == 1
+end
+
+@testset "opacities: the user's alphas scale the recipes'" begin
+    fc = predict(CURR, -7:20; nextwave = nothing)
+    alphas(series, k) = [get(s.plotattributes, k, nothing) for s in series]
+    base = recipe(fc)
+    half = recipe(fc; fillalpha = 0.5)                     # Plots turns `fα` into `fillalpha`
+    @test alphas(half, :fillalpha)[[1, 4, 7]] ≈ alphas(base, :fillalpha)[[1, 4, 7]] ./ 2
+    @test alphas(half, :linealpha) == alphas(base, :linealpha)
+    more = recipe(fc; seriesalpha = 1.5)                   # and `alpha`, `α` into `seriesalpha`: all of them
+    @test more[9].plotattributes[:linealpha] ≈ 1           # the Forecast's median, 2/3 × 1.5
+    @test more[6].plotattributes[:linealpha] == 1          # the Estimate's, capped at 1
+    @test alphas(more, :fillalpha)[[1, 4, 7]] ≈ alphas(base, :fillalpha)[[1, 4, 7]] .* 1.5
+    @test !any(s -> haskey(s.plotattributes, :seriesalpha), more)   # not passed on to set them all
+    lines = recipe(fc; seriesalpha = 1.5, fillalpha = 1)   # a specific opacity replaces `alpha`
+    @test alphas(lines, :fillalpha) == alphas(base, :fillalpha) && lines[9].plotattributes[:linealpha] ≈ 1
+    @test recipe(fc; seriesalpha = 0.5, markeralpha = 1)[3].plotattributes[:markeralpha] == 1
+    @test recipe(fc; samples = 4, linealpha = 0.5)[4].plotattributes[:linealpha] ≈ 0.5 / 2
+    @test recipe(fc; markeralpha = 0.5)[3].plotattributes[:markeralpha] == 0.5
+    wave = recipe(CURR.wave, :incidence; seriesalpha = 0.5)
+    @test wave[1].plotattributes[:fillalpha] ≈ 1 / 6 && wave[end].plotattributes[:linealpha] == 0.5
+    @test_throws ArgumentError recipe(fc; fillalpha = -1)
 end
 
 @testset "a wave: its data as an Estimate" begin
