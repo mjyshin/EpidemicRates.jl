@@ -17,7 +17,7 @@ $$
 
 where $h_{s_i} : [0, 1] \to [0, 1]$ are monotonically increasing S-curves designed to give $r(t)$ a continuous derivative in $[0, T]$, with slope parameters $s_i$ setting the steepness of each phase. One more slope parameter $s_\text{zero}$ sets how sharply the rate passes through zero (between phases **(III)** and **(IV)**).
 
-For identifiability, phases **(I)** and **(VI)** (the 'padding') are incentivised to be small and short. The posterior model $r(t)$, sampled with [Turing.jl](https://turinglang.org), acts as the mean function of a Gaussian process (GP). The growth rate and log incidence estimates can come from [TimeSeriesDecompositions.jl](https://github.com/mjyshin/TimeSeriesDecompositions.jl), as below, or any other estimate with uncertainty.
+For identifiability, phases **(I)** and **(VI)** (the 'padding') are incentivised to be small and short. The posterior model $r(t)$, sampled with [Turing.jl](https://turinglang.org), acts as the mean function of a Gaussian process (GP). The growth rate and log incidence estimates can be made with [TimeSeriesDecompositions.jl](https://github.com/mjyshin/TimeSeriesDecompositions.jl), as in the example below, or any other estimator with uncertainty, e.g., X-11 with conformal prediction.
 
 Model options:
 
