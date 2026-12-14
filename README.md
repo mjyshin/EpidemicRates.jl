@@ -6,12 +6,12 @@ The growth rate $r(t) = \frac{\text d\log x(t)}{\text dt}$ of a wave is modelled
 
 $$
 \begin{aligned}
-    r(t) &= A_\text{onset} \, \tfrac{t}{T_\text{onset}} \, \mathbf{1}(0 \leq t < T_\text{onset}) \\
-    &\quad + \left[A_\text{onset} + (A_\text{peak} - A_\text{onset}) \, h_{s_1}\!\left(\tfrac{t - T_\text{onset}}{T_\text{peak} - T_\text{onset}}\right)\right] \mathbf{1}(T_\text{onset} \leq t < T_\text{peak}) \\
-    &\quad + A_\text{peak} \, h_{s_2}\!\left(\tfrac{T_\text{zero} - t}{T_\text{zero} - T_\text{peak}}\right) \mathbf{1}(T_\text{peak} \leq t < T_\text{zero}) \\
-    &\quad - A_\text{trough} \, h_{s_3}\!\left(\tfrac{t - T_\text{zero}}{T_\text{trough} - T_\text{zero}}\right) \mathbf{1}(T_\text{zero} \leq t < T_\text{trough}) \\
-    &\quad - \left[A_\text{end} + (A_\text{trough} - A_\text{end}) \, h_{s_4}\!\left(\tfrac{T_\text{end} - t}{T_\text{end} - T_\text{trough}}\right)\right] \mathbf{1}(T_\text{trough} \leq t < T_\text{end}) \\
-    &\quad - A_\text{end} \, \tfrac{T - t}{T - T_\text{end}} \, \mathbf{1}(T_\text{end} \leq t \leq T),
+    r(t) &= A_\text{onset} \frac{t}{T_\text{onset}} \mathbf{1}(0 \leq t < T_\text{onset}) \\
+    &\quad + \left[A_\text{onset} + (A_\text{peak} - A_\text{onset}) h_{s_1}\left(\frac{t - T_\text{onset}}{T_\text{peak} - T_\text{onset}}\right)\right] \mathbf{1}(T_\text{onset} \leq t < T_\text{peak}) \\
+    &\quad + A_\text{peak} h_{s_2}\left(\frac{T_\text{zero} - t}{T_\text{zero} - T_\text{peak}}\right) \mathbf{1}(T_\text{peak} \leq t < T_\text{zero}) \\
+    &\quad - A_\text{trough} h_{s_3}\left(\frac{t - T_\text{zero}}{T_\text{trough} - T_\text{zero}}\right) \mathbf{1}(T_\text{zero} \leq t < T_\text{trough}) \\
+    &\quad - \left[A_\text{end} + (A_\text{trough} - A_\text{end}) h_{s_4}\left(\frac{T_\text{end} - t}{T_\text{end} - T_\text{trough}}\right)\right] \mathbf{1}(T_\text{trough} \leq t < T_\text{end}) \\
+    &\quad - A_\text{end} \frac{T - t}{T - T_\text{end}} \mathbf{1}(T_\text{end} \leq t \leq T),
 \end{aligned}
 $$
 
