@@ -131,11 +131,31 @@ end
 
 @testset "next waves drawn from the prior" begin
     rng = Xoshiro(68)
+    for shared in (true, false)                       # one κ for all phases, or one per phase
+        model = WaveModel(; shape = ContinuousShape(; shared), padding = NoPadding())
+        p = EpidemicRates.marginals(DefaultPrior(), model, PAST3[1])
+        θs = [EpidemicRates._draw_wave(rng, (model, p)) for _ in 1:50]
+        @test all(θ -> θ.pre == θ.post == θ.A_onset == θ.A_end == 0, θs)
+        @test all(θ -> allequal(θ.κ), θs) == shared
+    end
     for shape in (ContinuousShape(0, 0.5), 1)
         model = WaveModel(; shape)
         p = EpidemicRates.marginals(DefaultPrior(), model, PAST3[1])
         θs = [EpidemicRates._draw_wave(rng, (model, p)) for _ in 1:200]
         @test all(θ -> issorted(values(inflections(θ))), θs)
-        @test shape == 1 ? all(θ -> θ.κ == 1, θs) : all(θ -> 0 ≤ θ.κ ≤ 0.5, θs)
+        @test shape == 1 ? all(θ -> all(==(1), θ.κ), θs) : all(θ -> all(k -> 0 ≤ k ≤ 0.5, θ.κ), θs)
+        @test all(θ -> θ.pre > 0 && θ.post > 0 && 0 < θ.A_onset < θ.A_peak, θs)   # padding by default
+        @test all(θ -> θ.ramp == (0, 0), θs)                                 # straight ramps
+    end
+    for padding in (NoPadding(), ZeroPadding(), ConstantPadding(), LinearPadding(), CurvedPadding())
+        model = WaveModel(; padding)                                  # the smooth shape
+        p = EpidemicRates.marginals(DefaultPrior(), model, PAST3[1])
+        θs = [EpidemicRates._draw_wave(rng, (model, p)) for _ in 1:50]
+        @test all(θ -> θ.κ isa EpidemicRates.Slopes && issorted(values(inflections(θ))), θs)
+        @test all(θ -> (θ.pre > 0) == !(padding isa NoPadding), θs)
+        @test all(θ -> (θ.A_onset > 0) == !(padding isa Union{NoPadding, ZeroPadding}), θs)
+        @test all(θ -> isnothing(θ.ramp) == !(padding isa Union{LinearPadding, CurvedPadding}), θs)
+        padding isa LinearPadding && @test all(θ -> θ.ramp == (1, 1, 1), θs)
+        padding isa CurvedPadding && @test all(θ -> length(θ.ramp) == 3 && all(s -> 0 ≤ s ≤ 2.1, θ.ramp), θs)
     end
 end

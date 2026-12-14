@@ -2,17 +2,19 @@
 
 # Recipes for Plots.jl: `plot(post)` and `plot(fc)`, with the Estimate solid and the Forecast dotted (short
 # dashes at its width), its bands lighter, as observed and projected are drawn in weather, climate and
-# central-bank fan charts, both in colour 1 (or the `color` given), and the data in black (or the `markercolor`
-# given), its error bands in the same colour as its dots. `intervals` gives the coverage levels of the central
-# intervals drawn as bands around the median (`true` the default levels, `()` or `0` the median only, `false`
-# neither), each with opacity 1/(number of levels + 1) so that they stack, and `samples` the number of
-# draws drawn as thin lines (`true` all, `false` none), with opacity 1/√samples. `data` draws the data as
-# dots over the intervals of their error: `true` at the levels of `intervals`, a level or levels of its
-# own, `()` or `0` the dots alone, `false` no data. Plural, as Base's `dims` and
-# SciML's `idxs`: one or several. A `label` given by the user names the plot by a single legend entry: on the
-# Forecast's median if there is one (the dotted line, which marks a current wave), or else the Estimate's,
-# or else on the samples, or else on the data; without it, the entries are "Data",
-# "Estimate" and "Forecast".
+# central-bank fan charts, both in colour 1 (or the `color` given, with `linecolor` and `fillcolor` for the
+# lines or the bands alone), and the data in black (or the `markercolor` given), its error bands in the same
+# colour as its dots. `intervals` gives the coverage levels of the central intervals drawn as bands around the
+# median (`true` the default levels, `()` or `0` the median only, `false` neither), each with opacity 1/(number
+# of levels + 1) so that they stack, and `samples` the number of draws drawn as thin lines (`true` all, `false`
+# none), with opacity 1/√samples. `data` draws the data as dots over the intervals of their error: `true` at the
+# levels of `intervals`, a level or levels of its own, `()` or `0` the dots alone, `false` no data. Plural, as
+# Base's `dims` and SciML's `idxs`: one or several. A `label` given by the user names the plot by a single
+# legend entry: on the Forecast's median if there is one (the dotted line, which marks a current wave), or else
+# the Estimate's, or else on the samples, or else on the data; without it, the entries are "Data", "Estimate"
+# and "Forecast". The opacities are relative, each capped at 1: `alpha` (`α`) scales them all, and `linealpha`,
+# `markeralpha` and `fillalpha` (`fα`) take its place for the lines, the markers and the bands, as in Plots. So
+# `fα = 0.5` halves every band, and `alpha = 1.5, fα = 1` brings out the lines and markers alone.
 
 # Not `levels`, which Plots reserves for contours and validates on every series.
 const _INTERVALS = [0.5, 0.9]
@@ -28,9 +30,40 @@ end
 
 _alpha(levels) = 1 / (length(levels) + 1)
 
-# The user's `color` (an alias of `seriescolor`) is the Estimate's, so it is taken off the attributes that
-# every series inherits, where it would colour the data and the Forecast too. `markercolor` colours the data.
-_take_color!(d) = pop!(d, :seriescolor, 1)
+# The user's opacities as factors on the recipes' own, taken off the attributes that every series inherits,
+# where Plots would set them absolutely. Plots has resolved the aliases: `alpha` and `α` arrive as `seriesalpha`,
+# `fα` as `fillalpha`. A specific opacity replaces `alpha` for its part, as in Plots.
+struct _Opacity
+    line::Float64
+    marker::Float64
+    fill::Float64
+end
+function _take_opacity!(d)
+    f = map((:seriesalpha, :linealpha, :markeralpha, :fillalpha)) do k
+        a = pop!(d, k, nothing)
+        isnothing(a) || a isa Real && a ≥ 0 ||
+            throw(ArgumentError("$k = $a is not a nonnegative number."))
+        a
+    end
+    all_ = something(f[1], 1)
+    return _Opacity(something(f[2], all_), something(f[3], all_), something(f[4], all_))
+end
+_line(o::_Opacity, a) = min(1, o.line * a)
+_marker(o::_Opacity, a) = min(1, o.marker * a)
+_fill(o::_Opacity, a) = min(1, o.fill * a)
+
+# The user's `color` (an alias of `seriescolor`) is the model's, its lines and bands, and `linecolor` and
+# `fillcolor` take its place for the lines or the bands, as in Plots. They are taken off the attributes that
+# every series inherits, where they would colour the data too. `markercolor` colours the data, its dots and
+# their error bands.
+struct _Colors{L, F}
+    line::L
+    fill::F
+end
+function _take_color!(d)
+    c = pop!(d, :seriescolor, 1)
+    return _Colors(something(pop!(d, :linecolor, nothing), c), something(pop!(d, :fillcolor, nothing), c))
+end
 
 # The Forecast's bands, samples and median, at this fraction of the Estimate's opacity: lighter, but as easy
 # to read.
@@ -67,10 +100,11 @@ struct _DataPlot{F, L}
     f::F
     levels::Vector{Float64}
     label::L
+    opacity::_Opacity
 end
-function _DataPlot(t, mean, std, f, levels, label = "Data")
+function _DataPlot(t, mean, std, f, levels, label, opacity)
     _DataPlot(collect(Float64, t), collect(Float64, mean),
-        collect(Float64, std), f, isnothing(levels) ? Float64[] : levels, label)
+        collect(Float64, std), f, isnothing(levels) ? Float64[] : levels, label, opacity)
 end
 
 @recipe function f(d::_DataPlot)
@@ -83,7 +117,7 @@ end
                 label := ""
                 linewidth := 0
                 fillrange := d.f.(d.mean .+ z .* d.std)
-                fillalpha --> _alpha(d.levels) / 2
+                fillalpha := _fill(d.opacity, _alpha(d.levels) / 2)
                 seriescolor := c
                 fillcolor := c
                 d.t, d.f.(d.mean .- z .* d.std)
@@ -95,6 +129,7 @@ end
         label := d.label
         markersize --> 2
         markerstrokewidth --> 0
+        markeralpha := _marker(d.opacity, 1)
         seriescolor := c
         d.t, d.f.(d.mean)
     end
@@ -113,6 +148,7 @@ struct _Trajectories{C, N}
     levels::Union{Nothing, Vector{Float64}}
     k::Int
     forecast::Bool
+    opacity::_Opacity
 end
 
 _linestyle(tr::_Trajectories) = tr.forecast ? :dot : :solid
@@ -123,18 +159,18 @@ _fade(tr::_Trajectories) = tr.forecast ? _FORECAST_FADE : 1
     if k > 0
         rows = unique(round.(Int, range(1, size(X, 1); length = k)))
         @series begin
-            seriescolor := tr.color
+            seriescolor := tr.color.line
             linewidth --> 0.5
-            linealpha --> _fade(tr) / sqrt(length(rows))
+            linealpha := _line(tr.opacity, _fade(tr) / sqrt(length(rows)))
             label := ""
             repeat([t; NaN], length(rows)),
             vec([permutedims(X[rows, :]); fill(NaN, 1, length(rows))])
         end
         if isnothing(tr.levels)
             @series begin
-                seriescolor := tr.color
+                seriescolor := tr.color.line
                 label := tr.name
-                linealpha := 1
+                linealpha := _line(tr.opacity, 1)
                 linestyle := _linestyle(tr)
                 [first(t)], [NaN]
             end
@@ -148,8 +184,8 @@ _fade(tr::_Trajectories) = tr.forecast ? _FORECAST_FADE : 1
                 label := ""
                 linewidth := 0
                 fillrange := [quantile(c, (1 + p) / 2) for c in eachcol(X)]
-                fillalpha --> _alpha(tr.levels) * _fade(tr)
-                seriescolor := tr.color
+                fillalpha := _fill(tr.opacity, _alpha(tr.levels) * _fade(tr))
+                seriescolor := tr.color.fill
                 t, [quantile(c, (1 - p) / 2) for c in eachcol(X)]
             end
         end
@@ -158,18 +194,18 @@ _fade(tr::_Trajectories) = tr.forecast ? _FORECAST_FADE : 1
         @series begin
             label := faded ? "" : tr.name
             linewidth --> 3
-            linealpha --> _fade(tr)
+            linealpha := _line(tr.opacity, _fade(tr))
             linestyle := _linestyle(tr)
-            seriescolor := tr.color
+            seriescolor := tr.color.line
             t, [median(c) for c in eachcol(X)]
         end
         if faded
             @series begin
                 label := tr.name
                 linewidth --> 3
-                linealpha := 1
+                linealpha := _line(tr.opacity, 1)
                 linestyle := _linestyle(tr)
-                seriescolor := tr.color
+                seriescolor := tr.color.line
                 [first(t)], [NaN]
             end
         end
@@ -206,6 +242,7 @@ end
     lv = _levels(intervals)
     k = _nsamples(samples, length(post))
     c = _take_color!(plotattributes)
+    o = _take_opacity!(plotattributes)
     data_label, names = _labels!(plotattributes,
         w isa CurrentWave ? ["Estimate", "Forecast"] : ["Estimate"], !isnothing(lv) ||
             k > 0)
@@ -215,13 +252,13 @@ end
     dl = _data_levels(data, lv)
     if !isnothing(dl)
         @series begin
-            _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, dl, data_label)
+            _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, dl, data_label, o)
         end
     end
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
     @series begin
-        _Trajectories(tg, _rates(post, tg, residual), c, names[1], lv, k, false)
+        _Trajectories(tg, _rates(post, tg, residual), c, names[1], lv, k, false, o)
     end
     if w isa CurrentWave
         h = _forecast_horizons(
@@ -229,20 +266,20 @@ end
             residual)
         fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
         @series begin
-            _Trajectories(fc.t, fc.growth_rate, c, names[2], lv, k, true)
+            _Trajectories(fc.t, fc.growth_rate, c, names[2], lv, k, true, o)
         end
     end
 end
 
-function _forecast_data(fc, target, levels, label)
+function _forecast_data(fc, target, levels, label, opacity)
     isnothing(levels) && return nothing
     w = fc.wave
     target === :growth_rate &&
         return _DataPlot(
-            w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels, label)
+            w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels, label, opacity)
     isnothing(w.logincidence_mean) && return nothing
     f = target === :incidence ? exp : identity
-    return _DataPlot(w.t, w.logincidence_mean, w.logincidence_std, f, levels, label)
+    return _DataPlot(w.t, w.logincidence_mean, w.logincidence_std, f, levels, label, opacity)
 end
 
 const _GUIDES = (
@@ -263,6 +300,7 @@ const _GUIDES = (
     lv = _levels(intervals)
     k = _nsamples(samples, size(X, 1))
     c = _take_color!(plotattributes)
+    o = _take_opacity!(plotattributes)
     j = findlast(≤(_tend(fc.wave)), fc.t)
     n = length(fc.t)
     segments = isnothing(j) || j == 1 ? [(1:n, "Forecast", true)] :
@@ -272,7 +310,7 @@ const _GUIDES = (
     filter!(s -> length(first(s)) ≥ 2, segments)
     data_label, names = _labels!(plotattributes, [s[2] for s in segments],
         !isempty(segments) && (!isnothing(lv) || k > 0))
-    dp = _forecast_data(fc, target, _data_levels(data, lv), data_label)
+    dp = _forecast_data(fc, target, _data_levels(data, lv), data_label, o)
     if !isnothing(dp)
         @series begin
             dp
@@ -283,7 +321,7 @@ const _GUIDES = (
     legend --> :topright
     for ((idx, _, forecast), name) in zip(segments, names)
         @series begin
-            _Trajectories(fc.t[idx], X[:, idx], c, name, lv, k, forecast)
+            _Trajectories(fc.t[idx], X[:, idx], c, name, lv, k, forecast, o)
         end
     end
 end
@@ -305,6 +343,7 @@ end
     f = target === :incidence ? exp : identity
     lv = something(_levels(intervals), Float64[])
     c = _take_color!(plotattributes)
+    o = _take_opacity!(plotattributes)
     lab = pop!(plotattributes, :label, "Data")
     xguide --> "Time since wave start"
     yguide --> _GUIDES[target]
@@ -317,8 +356,8 @@ end
                 label := ""
                 linewidth := 0
                 fillrange := f.(μ .+ z .* σ)
-                fillalpha --> _alpha(lv)
-                seriescolor := c
+                fillalpha := _fill(o, _alpha(lv))
+                seriescolor := c.fill
                 w.t, f.(μ .- z .* σ)
             end
         end
@@ -327,7 +366,8 @@ end
         seriestype := :path
         label := lab
         linewidth --> 3
-        seriescolor := c
+        linealpha := _line(o, 1)
+        seriescolor := c.line
         w.t, f.(μ)
     end
 end

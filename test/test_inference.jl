@@ -18,15 +18,22 @@ end
           post.stats == (divergences = post.stats.divergences,
               ndraws = 100, nchains = 2) && post.retcode isa Symbol
     @test keys(post) ==
-          (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :p_peak, :p_zero, :p_trough,
-           :κ, :ϵ, :l)                    # the default GP residual's l
+          (:A_peak, :A_trough, :A_onset, :A_end, :T_onset, :T_peak, :T_zero, :T_trough, :T_end, :T,
+           :p_onset, :p_end, :p_peak, :p_zero, :p_trough, :q_onset, :q_end, :s_zero, :ϵ,
+           :l)                            # the default GP residual's l
+    @test all(θ -> θ.ramp == (1, 1, 1), post.wave_params)         # straight ramps by default
     @test size(post[:T_zero]) == (100, 2) && all(≈(post.wave.T), post[:T])   # a past wave's T is observed
     @test post[:T_zero] == map(θ -> inflections(θ).T_zero, post.wave_params)
     @test post[:ϵ] == map(p -> p.ϵ, post.residual_params)
     @test_throws ArgumentError post[:nope]
     @test post[:l] == map(p -> p.l, post.residual_params)
-    @test post[:p_zero] ≈ post[:T_zero] ./ post[:T] && post[:p_peak] ≈ post[:T_peak] ./ post[:T_zero]
-    @test post[:p_trough] ≈ (post[:T_trough] .- post[:T_zero]) ./ (post[:T] .- post[:T_zero])
+    # The fractions nest: the onset in the wave, the end in the rest, and the phases within the four.
+    @test post[:p_onset] ≈ post[:T_onset] ./ post[:T] &&
+          post[:p_end] ≈ (post[:T_end] .- post[:T_onset]) ./ (post[:T] .- post[:T_onset])
+    @test post[:p_zero] ≈ (post[:T_zero] .- post[:T_onset]) ./ (post[:T_end] .- post[:T_onset]) &&
+          post[:p_peak] ≈ (post[:T_peak] .- post[:T_onset]) ./ (post[:T_zero] .- post[:T_onset])
+    @test post[:p_trough] ≈ (post[:T_trough] .- post[:T_zero]) ./ (post[:T_end] .- post[:T_zero])
+    @test post[:q_onset] ≈ post[:A_onset] ./ post[:A_peak] && post[:q_end] ≈ post[:A_end] ./ post[:A_trough]
 
     # Fields: the record of the fit and the draws as objects; quantities are indexed by name.
     @test propertynames(post) ==
@@ -64,17 +71,63 @@ end
 
     fixed = fit(WaveModel(; shape = 1, residual = WhiteResidual()), PAST3[1]; ndraws = 50, nchains = 2,
         rng = Xoshiro(41))
-    @test all(==(1), fixed[:κ]) && isnan(rhat(fixed).κ)
+    @test all(k -> all(==(1), fixed[k]) && isnan(rhat(fixed)[k]), (:κ1, :κ2, :κ3, :κ4))
     @test :l ∉ keys(fixed)
     @test_throws ArgumentError fixed[:l]                               # a white residual has no lengthscale
+
+    # Without padding: the four phases span the wave; a shared κ is one coordinate.
+    four = fit(WaveModel(; shape = ContinuousShape(; shared = true), padding = NoPadding(),
+            residual = WhiteResidual()), PAST3[1]; ndraws = 50, nchains = 2, rng = Xoshiro(42))
+    @test keys(four) == (:A_peak, :A_trough, :T_peak, :T_zero, :T_trough, :T, :p_peak, :p_zero,
+        :p_trough, :κ1, :κ2, :κ3, :κ4, :ϵ)
+    @test four[:κ1] == four[:κ2] == four[:κ3] == four[:κ4]
+    @test all(θ -> θ.pre == θ.post == θ.A_onset == θ.A_end == 0, four.wave_params)
+    @test post[:p_zero] != post[:T_zero] ./ post[:T]                   # the onset moves the phases
+    @test four[:p_zero] ≈ four[:T_zero] ./ four[:T]
+    @test keys(EpidemicRates.marginals(DefaultPrior(), four.model, PAST3[1])) ==
+          (:A_peak, :A_trough, :T, :p_peak, :p_zero, :p_trough, :ϵ, :κ)
+    @test WaveModel(four.model; padding = LinearPadding()) isa
+          WaveModel{<:Any, <:Any, <:Any, LinearPadding}
+
+    # Each padding has its own coordinates; curved ramps sample their slopes under the smooth shape and their
+    # curvatures under the κ shapes; held rates have none.
+    for (shape, padding, keys_pad, quantities) in (
+        (SmoothShape(), ZeroPadding(), (:p_onset, :p_end), ()),
+        (SmoothShape(), ConstantPadding(), (:p_onset, :p_end, :q_onset, :q_end), (:q_onset, :q_end)),
+        (SmoothShape(), CurvedPadding(), (:q_onset, :μ_edge, :μ_onset, :μ_end), (:s_edge, :s_onset, :s_end)),
+        (0.5, CurvedPadding(), (:q_onset, :κ_onset, :κ_end), (:κ_onset, :κ_end)))
+        m = WaveModel(; shape, padding, residual = WhiteResidual())
+        @test all(in(keys(EpidemicRates.marginals(DefaultPrior(), m, PAST3[1]))), keys_pad)
+        pz = fit(m, PAST3[1]; ndraws = 30, nchains = 2, rng = Xoshiro(43))
+        @test all(in(keys(pz)), quantities)
+        inside = shape isa SmoothShape ? (k -> 0 ≤ k ≤ 2.1) : (k -> -1 ≤ k ≤ 1)
+        @test padding isa CurvedPadding ? all(θ -> all(inside, θ.ramp), pz.wave_params) :
+              all(θ -> isnothing(θ.ramp), pz.wave_params)
+        padding isa ZeroPadding && @test all(θ -> θ.A_onset == θ.A_end == 0 && θ.pre > 0, pz.wave_params)
+        shape isa SmoothShape && padding isa CurvedPadding &&
+            @test pz[:s_onset] == map(θ -> θ.ramp[2], pz.wave_params)
+    end
+    smooth4 = fit(WaveModel(; padding = NoPadding(), residual = WhiteResidual()), PAST3[1]; ndraws = 30,
+        nchains = 2, rng = Xoshiro(44))
+    @test (:s_onset, :s_zero, :s_end) ⊆ keys(smooth4)                  # sampled without padding
 end
 
 @testset "prior from past waves" begin
-    @test keys(PRIOR3.marginals) == (:A_peak, :A_trough, :T, :p_peak, :p_zero, :p_trough, :ϵ, :l, :κ)
+    @test keys(PRIOR3.marginals) == (:A_peak, :A_trough, :T, :p_onset, :p_end, :p_peak, :p_zero,
+        :p_trough, :q_onset, :q_end, :ϵ, :l, :s_zero)
     @test PRIOR3.marginals.p_zero isa Beta
-    @test (minimum(PRIOR3.marginals.κ), maximum(PRIOR3.marginals.κ)) == (-1, 1)
-    κs = reduce(vcat, [p[:κ] for p in PAST3_POSTS])
-    @test mean(PRIOR3.marginals.κ) ≈ mean(κs) atol = 0.02
+    @test all(d -> d isa Beta && d.α ≥ 1 && d.β ≥ 1,                 # shapes floored at 1
+        PRIOR3.marginals[(:p_onset, :p_end, :p_peak, :p_zero, :p_trough, :q_onset, :q_end)])
+    s = reduce(vcat, [vec(p[:s_zero]) for p in PAST3_POSTS])
+    @test PRIOR3.marginals.s_zero isa LogNormal && median(PRIOR3.marginals.s_zero) ≈ exp(mean(log.(s)))
+    # A κ shape fits each κ by a Beta on its interval, and curved padding its ramps' curvatures likewise.
+    κpost = fit(WaveModel(; shape = ContinuousShape(), padding = CurvedPadding(), residual = WhiteResidual()),
+        PAST3[1]; ndraws = 30, nchains = 2, rng = Xoshiro(45))
+    κprior = fit(IndependentPrior(), [κpost])
+    for k in (:κ1, :κ2, :κ3, :κ4, :κ_onset, :κ_end)
+        @test (minimum(κprior.marginals[k]), maximum(κprior.marginals[k])) == (-1, 1)
+        @test mean(κprior.marginals[k]) ≈ mean(κpost[k]) atol = 0.03
+    end
     @test length(EpidemicRates._with_wave(PRIOR3, CURR_PRIOR).waves.draws) == 4
     @test all(>(30), CURR_PRIOR[:T])                                  # censored at the last observation
 
@@ -85,8 +138,8 @@ end
     @test !haskey(white.marginals, :l)
     @test_throws ArgumentError fit(WaveModel(; prior = white), w)     # no l for the default GP residual
     fixed = fit(IndependentPrior(), PAST3_POSTS[1:2]; model = WaveModel(; shape = 1))
-    @test !haskey(fixed.marginals, :κ)                               # a fixed κ has no marginal
-    @test_throws ArgumentError fit(WaveModel(; prior = fixed), w)     # but a continuous κ needs one
+    @test !any(k -> haskey(fixed.marginals, k), (:κ, :κ1, :κ2, :κ3, :κ4, :s_zero))   # a fixed κ has none
+    @test_throws ArgumentError fit(WaveModel(; prior = fixed), w)     # but the smooth shape needs s_zero
 end
 
 @testset "DefaultPrior's spread is the coefficient of variation" begin
@@ -122,7 +175,7 @@ end
     x = rand(Xoshiro(3), turing_model(model, exact))
     unsized = WaveModel(; prior = legacy)
     r = returned(turing_model(model, exact), x)
-    θ = WaveParams(r.A_peak, r.A_trough, r.Δ, r.κ)
+    θ = WaveParams(r.A_peak, r.A_trough, r.Δ, r.κ, r.lv[1:2], r.lv[3])
     X30 = exp.(LOGX30)
     observed = first(T30) * first(X30) +
                sum(diff(T30) .* (X30[2:end] .+ X30[1:(end - 1)]) ./ 2)
@@ -139,7 +192,7 @@ end
     own = log(100) .+ [logincidence(θ, t) for t in T30]
     w_own = CurrentWave(R30, T30; logincidence_mean = own)
     ls = EpidemicRates._log_wave_size(w_own, r.A_peak, r.A_trough, r.Δ, θ.κ, last(own),
-        EpidemicRates._log_observed_size(w_own))
+        EpidemicRates._log_observed_size(w_own), r.lv)
     @test exp(ls) ≈ cumulative_incidence(θ, duration(θ); anchor = (0, 100)) rtol = 1e-3
 
     # A prior on much larger waves than this one makes the fitted wave last longer.
