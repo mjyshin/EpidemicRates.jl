@@ -27,6 +27,7 @@ import StatsAPI: fit
 
 include("params.jl")
 include("shape.jl")
+include("padding.jl")
 include("data/waves.jl")
 include("data/segment.jl")
 
@@ -47,7 +48,8 @@ export fit, predict, mean, median, quantile, rhat, ess, summarystats
 export WaveParams, KAPPA_RANGE, inflections, duration, rate_peak, rate_trough,
        incidence_peak
 export growth_rate, logincidence, incidence, cumulative_incidence
-export FixedShape, ContinuousShape
+export FixedShape, ContinuousShape, SmoothShape
+export NoPadding, ZeroPadding, ConstantPadding, LinearPadding, CurvedPadding
 export PastWave, CurrentWave, Waves, segment
 export DefaultPrior, IndependentPrior
 export WhiteResidual, GPResidual
@@ -56,6 +58,7 @@ export WaveForecast
 export NUTS
 
 @public AbstractShapeSpec,
+AbstractPadding,
 AbstractResidual,
 AbstractWave, AbstractWavePrior
 @public marginals

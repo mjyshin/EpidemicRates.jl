@@ -4,7 +4,7 @@
     WavePosterior
 
 The result of `fit(model::WaveModel, wave)`. Index it by name for the draws of a quantity, a matrix of
-`ndraws × nchains` as for a Turing chain: `post[:T_zero]`, `post[:κ]`, `post[:ϵ]`; `vec` pools the
+`ndraws × nchains` as for a Turing chain: `post[:T_zero]`, `post[:κ1]`, `post[:ϵ]`; `vec` pools the
 chains. Which quantities there are depends on the model; `keys(post)` lists them, and printing `post`
 shows them with their summaries. `mean`, `median`, `quantile`, `rand` and `summarystats` summarise all of
 them, each quantity on its own. A function of the wave is summarised over the draws, not evaluated at a
@@ -25,13 +25,13 @@ Public fields, as in a SciML solution:
 
 Convergence diagnostics by quantity are `rhat(post)` and `ess(post)`.
 """
-struct WavePosterior{M, W <: AbstractWave, C, R <: NamedTuple}
+struct WavePosterior{M, W <: AbstractWave, C, R <: NamedTuple, Θ <: WaveParams{Float64}}
     model::M
     wave::W
     retcode::Symbol
     stats::@NamedTuple{divergences::Int, ndraws::Int, nchains::Int}
     chain::C
-    wave_params::Matrix{WaveParams{Float64}}
+    wave_params::Matrix{Θ}
     residual_params::Matrix{R}
 end
 
@@ -42,16 +42,16 @@ function _l(post)
     nothing
 end
 
-const _QUANTITIES = (
-    :A_peak, :A_trough, _INFLECTIONS..., _FRACTIONS..., :κ, :ϵ)
 
 """
     keys(post::WavePosterior)
 
-Return the names of the quantities with posterior draws: the amplitudes, the inflection times, the
-timing fractions of the prior (`p_peak = T_peak / T_zero`, `p_zero = T_zero / T`,
-`p_trough = (T_trough - T_zero) / (T - T_zero)`), the curvature `κ`, the model error `ϵ` and a
-sampled lengthscale `l`.
+Return the names of the quantities with posterior draws: the amplitudes and the levels `A_onset` and
+`A_end`, the inflection times, the fractions of the prior (see [`WaveModel`](@ref)), the curvatures
+`κ_onset` and `κ_end` or slopes `s_edge`, `s_onset` and `s_end` of [`CurvedPadding`](@ref), the shape (`κ1`, …, `κ4` of the four phases, equal for a
+shared `κ`; `s_zero` of a [`SmoothShape`](@ref), with `s_onset` and `s_end` under [`NoPadding`](@ref)),
+the model error `ϵ` and a sampled lengthscale `l`. Without padding there is no onset or end, and without
+levels ([`ZeroPadding`](@ref), [`NoPadding`](@ref)) no `A_onset`, `A_end`, `q_onset` or `q_end`.
 """
 Base.keys(post::WavePosterior) = _quantities(typeof(post.model))
 Base.size(post::WavePosterior) = size(post.wave_params)
@@ -60,23 +60,28 @@ Base.length(post::WavePosterior) = length(post.wave_params)
 function Base.getindex(post::WavePosterior, name::Symbol)
     name === :ϵ && return _ϵ(post)
     name === :l && :l in keys(post) && return _l(post)
-    name in _QUANTITIES || throw(ArgumentError("unknown quantity :$name; use one of \
+    name in keys(post) || throw(ArgumentError("unknown quantity :$name; use one of \
         $(join(map(repr, keys(post)), ", "))."))
     return map(θ -> _quantity(θ, name), post.wave_params)
 end
 
 function _quantity(θ::WaveParams, name::Symbol)
-    name in (:A_peak, :A_trough, :κ) && return getproperty(θ, name)
+    name in (:A_peak, :A_trough, :A_onset, :A_end) && return getproperty(θ, name)
+    name in _KAPPAS && return θ.κ[findfirst(==(name), _KAPPAS)]
+    name === :s_edge && return θ.ramp[1]
+    name in (:s_onset, :s_end) && θ.ramp isa NTuple{3} && return θ.ramp[name === :s_onset ? 2 : 3]
+    name in (:s_onset, :s_zero, :s_end) && return getfield(θ.κ, name)
+    name === :κ_onset && return θ.ramp[1]
+    name === :κ_end && return θ.ramp[2]
     name in _INFLECTIONS && return getproperty(inflections(θ), name)
     return getproperty(_fractions(θ), name)
 end
 
 function _draw_at(post::WavePosterior, i)
     θ = post.wave_params[i]
-    wave = (
-        map(k -> _quantity(θ, k), Base.front(_QUANTITIES))..., post.residual_params[i].ϵ)
-    :l in keys(post) || return NamedTuple{_QUANTITIES}(wave)
-    return NamedTuple{(_QUANTITIES..., :l)}((wave..., post.residual_params[i].l))
+    k = keys(post)
+    return NamedTuple{k}(map(n -> n === :ϵ ? post.residual_params[i].ϵ :
+                                  n === :l ? post.residual_params[i].l : _quantity(θ, n), k))
 end
 
 """

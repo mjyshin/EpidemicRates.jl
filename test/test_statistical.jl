@@ -1,5 +1,10 @@
 # Recovery, coverage and convergence, on fits large enough for them. Run after changing the inference.
 
+# A wave of the default model: the smooth shape with straight ramps before the onset and after the end.
+const θsmooth = WaveParams(; A_peak = 0.045, A_trough = 0.043, A_onset = 0.006, A_end = 0.005, T_onset = 8,
+    T_peak = 21, T_zero = 39, T_trough = 54, T_end = 66, T = 75, κ = EpidemicRates.Slopes(1.0, 1.3, 1.0),
+    ramp = 1)
+
 # A wave whose rates carry no information, so the posterior is the (censored) prior.
 function flat(::Type{CurrentWave}; tlast)
     CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, growth_rate_std = 1e3)
@@ -9,7 +14,8 @@ flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, growth_rate_std
 function prior_only(marg, wave; rng = Xoshiro(1))
     prior = IndependentPrior((; A_peak = ln(0.04, 0.3), A_trough = ln(0.04, 0.3), marg...,
         ϵ = ln(0.002, 0.3)))
-    return fit(WaveModel(; shape = 1, residual = WhiteResidual(), prior), wave; ndraws = 2000, nchains = 4, rng)
+    return fit(WaveModel(; shape = 1, residual = WhiteResidual(), prior, padding = NoPadding()), wave;
+        ndraws = 2000, nchains = 4, rng)
 end
 
 @testset "censoring: a current wave conditions on T > tlast" begin
@@ -38,11 +44,22 @@ end
 end
 
 @testset "recovery on a past wave" begin
+    # The default model on a wave of its own.
+    t, r = synthetic(θsmooth, 74)
+    post = fit(WaveModel(), PastWave(r, t; T = 75); ndraws = 1000, rng = Xoshiro(5))
+    @test mixed(post)
+    for (k, v) in ((:T_zero, 39), (:T_peak, 21), (:T_onset, 8), (:A_peak, 0.045), (:A_trough, 0.043),
+        (:s_zero, 1.3))
+        @test covers(post[k], v)
+    end
+    @test all(>(50), filter(!isnan, collect(ess(post))))
+
+    # The κ shapes without padding on a wave of the four phases.
     t, r = synthetic(θtrue, 64)
     w = PastWave(r, t; T = 65)
     for shape in (ContinuousShape(), 1)
-        post = fit(WaveModel(; shape), w; ndraws = 1000, rng = Xoshiro(5))
-        @test post.retcode === :Success
+        post = fit(WaveModel(; shape, padding = NoPadding()), w; ndraws = 1000, rng = Xoshiro(5))
+        @test mixed(post)
         @test covers(post[:T_zero], 39)
         shape == 1 && @test covers(post[:A_peak], 0.045)
         @test all(>(50), filter(!isnan, collect(ess(post))))
@@ -51,25 +68,26 @@ end
 
 @testset "prior from past waves, then a current wave" begin
     past = map(1:3) do i
-        θ = WaveParams(; A_peak = 0.045 + 0.003i, A_trough = 0.043, T_peak = 19 + i,
-            T_zero = 38 + i, T_trough = 54, T = 64 + 2i)
+        θ = WaveParams(θsmooth; A_peak = 0.045 + 0.003i, T_peak = 19 + i, T_zero = 38 + i, T = 73 + 2i,
+            κ = EpidemicRates.Slopes(1.0, 1.1 + 0.15i, 1.0))
         t, r = synthetic(θ, duration(θ) - 1; rng = Xoshiro(10 + i))
         fit(WaveModel(), PastWave(r, t; T = duration(θ)); ndraws = 500, rng = Xoshiro(i))
     end
+    @test all(mixed, past)
     prior = fit(IndependentPrior(), past)
-    κs = reduce(vcat, [p[:κ] for p in past])
-    @test std(prior.marginals.κ) ≈ std(κs) rtol = 0.1
+    ls = reduce(vcat, [log.(vec(p[:s_zero])) for p in past])
+    @test prior.marginals.s_zero.σ ≈ std(ls) rtol = 0.1
 
-    t, r = synthetic(θtrue, 30; rng = Xoshiro(20))
-    logx = log(100) .+ logincidence.(θtrue, t)
+    t, r = synthetic(θsmooth, 33; rng = Xoshiro(20))
+    logx = log(100) .+ logincidence.(θsmooth, t)
     curr = fit(WaveModel(; prior), CurrentWave(r, t; logincidence_mean = logx); ndraws = 500, rng = Xoshiro(21))
     @test curr.stats.divergences ≤ 2 && maxrhat(curr) ≤ 1.01
     @test covers(curr[:T_zero], 39)
 
     # The forecast covers the truth, and so does its incidence peak.
     fc = predict(curr, 0:90; rng = Xoshiro(64))
-    within = fc.t .≤ 65
-    truth = log(100) .+ logincidence.(θtrue, fc.t[within])
+    within = fc.t .≤ duration(θsmooth)
+    truth = log(100) .+ logincidence.(θsmooth, fc.t[within])
     @test all(quantile(fc, 0.025).logincidence[within] .≤ truth .≤
               quantile(fc, 0.975).logincidence[within])
     @test covers(fc.incidence_peak.time, 39)
@@ -77,16 +95,22 @@ end
 
 @testset "a GP residual: the lengthscale recovered, ϵ sampled" begin
     rng = Xoshiro(80)
-    waves = [gp_wave(WaveParams(θtrue; A_peak = 0.04 + 0.005k, T = 70 + 5k), rng)
+    waves = [gp_wave(WaveParams(θsmooth; A_peak = 0.04 + 0.005k, T = 75 + 3k), rng)
              for k in 1:4]
     white = fit.(WaveModel(; residual = WhiteResidual()), waves; ndraws = 300, nchains = 2, rng = Xoshiro(81))
     r = fit(GPResidual(), white)
     @test 0.5ψtrue.l < r.l < 2ψtrue.l
 
-    # The residual can hide the trough, so its posterior has a long tail that mixes slowly.
-    posts = fit.(WaveModel(; residual = r), waves; ndraws = 1000, rng = Xoshiro(82))
+    # The default model samples the lengthscale, and recovers it and the amplitude ϵ.
+    posts = fit.(WaveModel(), waves; ndraws = 1000, rng = Xoshiro(82))
     @test all(mixed, posts)
     @test all(p -> 0.5ψtrue.ϵ < median(vec(p[:ϵ])) < 2ψtrue.ϵ, posts)
+    @test all(p -> 0.5ψtrue.l < median(vec(p[:l])) < 2ψtrue.l, posts)
     @test covers(posts[1][:T_zero], 39)
-    @test 0.5ψtrue.l < fit(GPResidual(), posts).l < 2ψtrue.l
+
+    # Fixed at the estimate from white fits, the lengthscale is refined by refitting. The white fits leave a
+    # rougher residual, so the first estimate is short, and with it the amplitude ϵ; neither is checked here.
+    refit = fit.(WaveModel(; residual = r), waves; ndraws = 500, rng = Xoshiro(83))
+    @test all(mixed, refit)
+    @test 0.5ψtrue.l < fit(GPResidual(), refit).l < 2ψtrue.l
 end

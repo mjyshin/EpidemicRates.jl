@@ -264,12 +264,27 @@ function _following(rng, next, start, tmax)
     return waves
 end
 
-_draw_wave(_, θ::WaveParams) = WaveParams{Float64}(θ.A_peak, θ.A_trough, θ.Δ, θ.κ)
+_draw_wave(_, θ::WaveParams) = WaveParams{Float64}(θ.A_peak, θ.A_trough, θ.Δ, θ.κ, θ.pre, θ.post, θ.A_onset,
+    θ.A_end, θ.ramp)
 function _draw_wave(rng, (m, p)::Tuple)
-    κ = m.shape isa ContinuousShape ? rand(rng, p.κ) : m.shape.κ
-    Δ = _durations(rand(rng, p.T), rand(rng, p.p_peak), rand(rng, p.p_zero), rand(rng, p.p_trough))
-    return WaveParams(rand(rng, p.A_peak), rand(rng, p.A_trough), Δ, κ)
+    κ = _draw_shape(rng, m.shape, _padded(m), p)
+    T, A_peak, A_trough = rand(rng, p.T), rand(rng, p.A_peak), rand(rng, p.A_trough)
+    _padded(m) || return WaveParams(A_peak, A_trough,
+        _durations(T, rand(rng, p.p_peak), rand(rng, p.p_zero), rand(rng, p.p_trough)), κ)
+    Δ = _durations(T, rand(rng, p.p_onset), rand(rng, p.p_end), rand(rng, p.p_peak),
+        rand(rng, p.p_zero), rand(rng, p.p_trough))
+    lv = _leveled(m) ? (rand(rng, p.q_onset) * A_peak, rand(rng, p.q_end) * A_trough) : (0.0, 0.0)
+    rp = m.padding isa LinearPadding ? _linear_ramp(m.shape) :
+         !(m.padding isa CurvedPadding) ? nothing :
+         m.shape isa SmoothShape ? _SMAX .* (rand(rng, p.μ_edge), rand(rng, p.μ_onset), rand(rng, p.μ_end)) :
+         (rand(rng, p.κ_onset), rand(rng, p.κ_end))
+    return WaveParams(A_peak, A_trough, Δ, κ, lv, rp)
 end
+
+_draw_shape(_, s::FixedShape, _, _) = s.κ
+_draw_shape(rng, ::SmoothShape, padded, p) = padded ? Slopes(1.0, rand(rng, p.s_zero), 1.0) :
+    Slopes(_SMAX * rand(rng, p.μ_onset), rand(rng, p.s_zero), _SMAX * rand(rng, p.μ_end))
+_draw_shape(rng, s::ContinuousShape, _, p) = s.shared ? rand(rng, p.κ) : map(k -> rand(rng, p[k]), _KAPPAS)
 
 function _incidence_peak(fc)
     obs = _observed_peak(fc.wave)
