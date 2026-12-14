@@ -15,16 +15,17 @@ $$
 \end{aligned}
 $$
 
-where $h_{s_i} : [0, 1] \to [0, 1]$ are monotonically increasing S-curves designed to give $r(t)$ a continuous derivative in $[0, T]$, with slope parameters $s_i$ setting the steepness of each phase. One more slope parameter $s_\text{zero}$ sets how sharply the rate passes through zero (between phases **(III)** and **(IV)**). For identifiability, phases **(I)** and **(VI)** (the 'padding') are incentivised to be small and short.
+where $h_{s_i} : [0, 1] \to [0, 1]$ are monotonically increasing S-curves designed to give $r(t)$ a continuous derivative in $[0, T]$, with slope parameters $s_i$ setting the steepness of each phase. One more slope parameter $s_\text{zero}$ sets how sharply the rate passes through zero (between phases **(III)** and **(IV)**).
 
+For identifiability, phases **(I)** and **(VI)** (the 'padding') are incentivised to be small and short. The posterior model $r(t)$, sampled with [Turing.jl](https://turinglang.org), acts as the mean function of a Gaussian process (GP). The growth rate and log incidence estimates can come from [TimeSeriesDecompositions.jl](https://github.com/mjyshin/TimeSeriesDecompositions.jl), as below, or any other estimate with uncertainty.
 
+Model options:
 
-Options:
-- `padding`: **`LinearPadding()` (default)**, `CurvedPadding()`, `ConstantPadding()`, `ZeroPadding()` or `NoPadding()` (the four phases of the paper).
-- `shape`: **`SmoothShape()` (default)**, or `ContinuousShape()` for the paper's sine-based profile with a curvature per phase.
-- `residual`: **`GPResidual()` (default)** or `WhiteResidual()`.
+- `padding`: **`LinearPadding()` (default)**, `CurvedPadding()`, `ConstantPadding()`, `ZeroPadding()` or `NoPadding()`
+- `shape`: **`SmoothShape()` (default)**, `ContinuousShape()` or `FixedShape(κ)`
+- `residual`: **`GPResidual()` (default)** or `WhiteResidual()`
 
-The waves are fitted with [Turing.jl](https://turinglang.org), the prior of the current wave is learned from the past waves, and the forecast integrates $r(t)$ into the incidence. The growth rates and log incidence can come from [TimeSeriesDecompositions.jl](https://github.com/mjyshin/TimeSeriesDecompositions.jl), as below, or any other estimate with uncertainty.
+The original setup from the paper can be recovered by setting `padding=NoPadding()`, `shape=FixedShape(1)` and `residual=WhiteResidual()`, as well as `wave_size=false` in the prior.
 
 ## Installation
 
@@ -36,39 +37,45 @@ pkg> add EpidemicRates
 
 ```julia
 using EpidemicRates, TimeSeriesDecompositions
-using Distributions, Random, Plots
+using CSV, HTTP, Plots, Random
+Random.seed!(42)
 
-# Daily cases of five waves with a weekly reporting pattern, observed up to day 460.
-Random.seed!(1)
-shapes = [WaveParams(; A_peak = a, A_trough = 0.8a, T_peak = 0.3T, T_zero = 0.55T, T_trough = 0.8T, T)
-          for (a, T) in ((0.08, 100), (0.06, 120), (0.09, 90), (0.07, 110), (0.08, 100))]
-starts = cumsum([0; duration.(shapes)[1:(end - 1)]])
-r(t) = sum(growth_rate(θ, t - s) for (θ, s) in zip(shapes, starts))
-logx = log(20) .+ cumsum(r.(0:519))    # the true log incidence
-t = 0:460
-y = rand.(Poisson.(exp.(logx[t .+ 1]) .* (1 .+ 0.3sinpi.(2t / 7))))
+# Data from the paper's real-time smoothing simulation study
+url = "https://raw.githubusercontent.com/mjyshin/growth-rate/refs/heads/main/data/simulated.csv"
+data = CSV.File(HTTP.get(url).body)
+y, x, r = data.incidence, data.trend, data.rate
+t = 1:288
 
-# Growth rate and log incidence with their uncertainty, cut into waves.
-decomp = fit(GaussianProcess(), log.(y .+ 0.5), t; period = 7)
-waves = segment(decomp.rate.mean, t; growth_rate_std = decomp.rate.std,
-    logincidence_mean = decomp.trend.mean, logincidence_std = decomp.trend.std)
+# Real-time trend and rate estimation
+decomp = fit(GaussianProcess(), log.(y[t]), t; period = 7)
 
-# Learn the prior from the past waves, then fit the current wave and forecast it 60 days ahead.
-model = WaveModel()
-prior = fit(IndependentPrior(), fit.(model, waves.past))
-post = fit(WaveModel(model; prior), waves.current)
-fc = predict(post, 60)
+# Segment estimates into past and current waves
+waves = segment(decomp.rate.mean, t; growth_rate_std=decomp.rate.std,
+    logincidence_mean=decomp.trend.mean, logincidence_std=decomp.trend.std,
+    min_prominence=log(1.5))
 
-w = waves.current
-after = ceil(Int, w.start + w.tlast):519
-p = plot(fc, :incidence)
-plot!(p, after .- w.start, exp.(logx[after .+ 1]); label = "Truth", color = :black, linewidth = 1)
-display(plot(plot(post), p; size = (1000, 380)))    # needs Plots.jl
+# Fit past waves
+model = WaveModel()  # default model
+past = fit.(model, waves.past)  # past wave posteriors
+
+# Fit current wave
+prior = fit(IndependentPrior(), past)  # current wave prior
+post = fit(WaveModel(model; prior), waves.current)  # current wave posterior
+
+# Make forecast
+t0 = waves.current.tlast  # time since wave start
+h = round(Int, median(post[:T]) - t0)  # forecast horizon
+fc = predict(post, h)
+
+# Plot forecast
+p1 = plot(fc, :growth_rate)
+plot!(t0 .+ (0:h), r[t[end] .+ (0:h)], c=:black, lab="Truth")
+p2 = plot(fc, :incidence)
+plot!(t0 .+ (0:h), x[t[end] .+ (0:h)], c=:black, lab="Truth")
+plot(p1, p2; size=(800, 300))
 ```
 
 ![Growth rate and incidence forecast of the current wave](docs/src/assets/example.svg)
-
-The left panel is the current wave's growth rate: the data with their uncertainty, the fitted wave (Estimate) and its continuation (Forecast), with 50% and 90% intervals. The right panel is the incidence forecast, against the true incidence after the last observation.
 
 ## License
 

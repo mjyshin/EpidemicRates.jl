@@ -12,6 +12,14 @@ without padding) and optionally `:wave_size`.
 """
 abstract type AbstractWavePrior end
 
+"""
+    marginals(prior::AbstractWavePrior, model::WaveModel, wave::AbstractWave)
+
+Return the prior's distributions for fitting `wave` with `model`, a `NamedTuple` keyed as in
+[`AbstractWavePrior`](@ref EpidemicRates.AbstractWavePrior): what a new prior type implements.
+"""
+function marginals end
+
 ## Model ##
 
 """
