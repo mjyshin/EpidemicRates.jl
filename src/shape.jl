@@ -352,7 +352,7 @@ end
 """
     ContinuousShape(lower = -1, upper = 1; shared = false)
 
-Sample the curvatures as continuous parameters on `[lower, upper]`, the default of [`WaveModel`](@ref): one
+Sample the curvatures as continuous parameters on `[lower, upper]`: one
 per phase, `κ1`, …, `κ4`, or with `shared = true` one `κ` for all four phases.
 """
 struct ContinuousShape <: AbstractShapeSpec
