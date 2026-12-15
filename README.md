@@ -4,9 +4,12 @@
 [![CI](https://github.com/mjyshin/EpidemicRates.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/EpidemicRates.jl/actions/workflows/CI.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/mjyshin/EpidemicRates.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/mjyshin/EpidemicRates.jl)
 
+> [!WARNING]
+> This package is experimental: the model, priors, defaults and API may change between releases.
+
 Real-time forecasting of epidemic waves from their growth rates, generalising the wave-geometry model of [Shin, Paireau and Cauchemez (2026)](https://doi.org/10.1016/j.epidem.2026.100908).
 
-The growth rate $r(t) = \frac{\text d\log x(t)}{\text dt}$ of a smoothed incidence wave $x(t)$ is modelled in six phases: **(I)** a ramp from zero to epidemic onset, the cosine-like four phases of the paper's model (**(II)** rise to peak, **(III)** fall to zero (corresponding to the incidence peak), **(IV)** fall to the trough, **(V)** return to a pre-epidemic level) and **(VI)** a ramp back to zero:
+The growth rate $r(t) = \frac{\text d\log x(t)}{\text dt}$ of a smoothed incidence wave $x(t)$ is modelled in six phases: **(I)** a ramp from zero to epidemic onset, the four phases of the paper's cosine-like model—**(II)** rise to peak, **(III)** fall to zero (corresponding to the incidence peak), **(IV)** fall to the trough, **(V)** return to a pre-epidemic level—and **(VI)** a ramp back to zero:
 
 $$
 \begin{aligned}
@@ -31,7 +34,7 @@ Model options:
 - `shape`: **`SmoothShape()` (default)**, `ContinuousShape()` or `FixedShape(κ)`
 - `residual`: **`GPResidual()` (default)** or `WhiteResidual()`
 
-The original setup from the paper can be recovered by setting `padding=NoPadding()`, `shape=FixedShape(1)` and `residual=WhiteResidual()` in the model, as well as `wave_size=false` in the prior and `residual=false` during forecasting.
+The original setup from the paper can be recovered by setting `padding=NoPadding()`, `shape=FixedShape(1)` and `residual=WhiteResidual()` in the model, as well as `IndependentPrior(wave_size=false)` and `predict(...; residual=false)`.
 
 Future iterations of the package will consider non-independent priors, e.g., using copulas.
 
