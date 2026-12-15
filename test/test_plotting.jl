@@ -64,6 +64,21 @@ end
     @test labels(recipe(predict(PAST3_POSTS[1]))) == ["", "", "Data", "", "", "Estimate"]   # a hindcast
 end
 
+@testset "samples over bands do not widen the y-axis" begin
+    fc = predict(CURR, 30; nextwave = nothing)
+    ylims(series) = unique(get(s.plotattributes, :ylims, nothing) for s in series)
+    @test ylims(recipe(fc)) == ylims(recipe(fc; intervals = false, samples = 4)) == [nothing]
+    lo, hi = only(ylims(recipe(fc; samples = 10)))
+    X = fc.incidence[:, fc.t .≥ fc.wave.tlast]
+    @test lo ≤ minimum(quantile(c, 0.05) for c in eachcol(X)) &&
+          hi ≥ maximum(quantile(c, 0.95) for c in eachcol(X))
+    @test hi < maximum(X)                                  # the extreme draws lie outside
+    @test lo ≤ minimum(exp.(fc.wave.logincidence_mean))   # the data inside
+    @test ylims(recipe(fc; samples = 10, ylims = (0, 1))) == [(0, 1)]   # the user's own
+    @test only(ylims(recipe(CURR; samples = 10))) isa Tuple   # the posterior's rates too
+    @test ylims(recipe(CURR)) == [nothing]
+end
+
 @testset "a user's label names the plot once" begin
     fc = predict(CURR, -7:20; nextwave = nothing)
     lab = "Wave 1"
