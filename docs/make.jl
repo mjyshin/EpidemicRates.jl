@@ -13,7 +13,15 @@ readme = replace(readme, "docs/src/" => "")
 parts = split(readme, r"^```"m)
 for i in 1:2:length(parts)
     p = replace(parts[i], r"\$\$(.+?)\$\$"s => s"```math\1```")
-    parts[i] = replace(p, r"(?<![`$])\$([^$\n]+?)\$(?![`$])" => s"``\1``")
+    p = replace(p, r"(?<![`$])\$([^$\n]+?)\$(?![`$])" => s"``\1``")
+    # GitHub's alerts, > [!WARNING] and the like, as Documenter's admonitions.
+    parts[i] = replace(p, r"^> \[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\n((?:>[^\n]*(?:\n|$))+)"m => m -> begin
+        kind, body = match(r"^> \[!(\w+)\]\n(.*)"s, m).captures
+        lines = replace.(split(rstrip(body, '\n'), '\n'), r"^> ?" => "")
+        name = Dict("NOTE" => "note", "TIP" => "tip", "IMPORTANT" => "info", "WARNING" => "warning",
+            "CAUTION" => "danger")[kind]
+        "!!! $name\n" * join("    " .* lines, "\n") * "\n"
+    end)
 end
 write(joinpath(@__DIR__, "src", "index.md"), join(parts, "```"))
 
