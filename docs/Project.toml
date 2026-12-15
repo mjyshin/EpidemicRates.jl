@@ -1,2 +1,9 @@
 [deps]
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+EpidemicRates = "d05eb4fc-fb69-4f2b-bff7-b1c26afebb49"
+
+[sources]
+EpidemicRates = {path = ".."}
+
+[compat]
+Documenter = "1"

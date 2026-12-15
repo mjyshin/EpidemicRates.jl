@@ -1,5 +1,9 @@
 # EpidemicRates.jl
 
+[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://mjyshin.github.io/EpidemicRates.jl/dev/)
+[![CI](https://github.com/mjyshin/EpidemicRates.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/mjyshin/EpidemicRates.jl/actions/workflows/CI.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/mjyshin/EpidemicRates.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/mjyshin/EpidemicRates.jl)
+
 Real-time forecasting of epidemic waves from their growth rates, generalising the wave-geometry model of [Shin, Paireau and Cauchemez (2026)](https://doi.org/10.1016/j.epidem.2026.100908).
 
 The growth rate $r(t) = \frac{\text d\log x(t)}{\text dt}$ of an smoothed incidence wave $x(t)$ is modelled in six phases: **(I)** a ramp from zero to epidemic onset, the cosine-like four phases of the paper's model (**(II)** rise to peak, **(III)** fall to zero (corresponding to the incidence peak), **(IV)** fall to the trough, **(V)** return to a pre-epidemic level) and **(VI)** a ramp back to zero:
