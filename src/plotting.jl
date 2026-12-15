@@ -7,7 +7,8 @@
 # colour as its dots. `intervals` gives the coverage levels of the central intervals drawn as bands around the
 # median (`true` the default levels, `()` or `0` the median only, `false` neither), each with opacity 1/(number
 # of levels + 1) so that they stack, and `samples` the number of draws drawn as thin lines (`true` all, `false`
-# none), with opacity 1/√samples. `data` draws the data as dots over the intervals of their error: `true` at the
+# none), with opacity 1/√samples; over bands, they do not widen the y-axis, which spans the bands and the data
+# unless `ylims` is given. `data` draws the data as dots over the intervals of their error: `true` at the
 # levels of `intervals`, a level or levels of its own, `()` or `0` the dots alone, `false` no data. Plural, as
 # Base's `dims` and SciML's `idxs`: one or several. A `label` given by the user names the plot by a single
 # legend entry: on the Forecast's median if there is one (the dotted line, which marks a current wave), or else
@@ -81,6 +82,26 @@ function _labels!(d, names, drawn)
     isnothing(lab) && return "Data", names
     drawn || return lab, fill("", length(names))
     return "", [i == lastindex(names) ? lab : "" for i in eachindex(names)]
+end
+
+# With samples over bands, the y-axis spans the widest band and the data with its error bands, not the
+# samples, whose extreme draws would squash the bands; widened by 3% each side, as Plots widens its own. The
+# user's `ylims` replaces it, and `ylims = :auto` spans every series again. `nothing` without bands or samples.
+function _band_ylims(Xs, levels, k, dp)
+    (k > 0 && !isnothing(levels) && !isempty(levels)) || return nothing
+    p = first(levels)
+    lo, hi = Inf, -Inf
+    for X in Xs, c in eachcol(X)
+        lo, hi = min(lo, quantile(c, (1 - p) / 2)), max(hi, quantile(c, (1 + p) / 2))
+    end
+    if !isnothing(dp)
+        z = isempty(dp.levels) || !any(>(0), dp.std) ? 0.0 :
+            quantile(Normal(), (1 + first(dp.levels)) / 2)
+        lo = min(lo, minimum(dp.f.(dp.mean .- z .* dp.std)))
+        hi = max(hi, maximum(dp.f.(dp.mean .+ z .* dp.std)))
+    end
+    pad = 0.03 * (hi - lo)
+    return (lo - pad, hi + pad)
 end
 
 function _nsamples(samples, n)
@@ -250,21 +271,30 @@ end
     yguide --> "Growth rate"
     legend --> :topright
     dl = _data_levels(data, lv)
-    if !isnothing(dl)
-        @series begin
-            _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, dl, data_label, o)
-        end
-    end
+    dp = isnothing(dl) ? nothing :
+         _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, dl, data_label, o)
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
-    @series begin
-        _Trajectories(tg, _rates(post, tg, residual), c, names[1], lv, k, false, o)
-    end
+    R = _rates(post, tg, residual)
+    fc = nothing
     if w isa CurrentWave
         h = _forecast_horizons(
             post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
             residual)
         fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
+    end
+    # Before the series, which take the attributes as they are when made.
+    yl = _band_ylims(isnothing(fc) ? [R] : [R, fc.growth_rate], lv, k, dp)
+    isnothing(yl) || (ylims --> yl)
+    if !isnothing(dp)
+        @series begin
+            dp
+        end
+    end
+    @series begin
+        _Trajectories(tg, R, c, names[1], lv, k, false, o)
+    end
+    if !isnothing(fc)
         @series begin
             _Trajectories(fc.t, fc.growth_rate, c, names[2], lv, k, true, o)
         end
@@ -311,6 +341,8 @@ const _GUIDES = (
     data_label, names = _labels!(plotattributes, [s[2] for s in segments],
         !isempty(segments) && (!isnothing(lv) || k > 0))
     dp = _forecast_data(fc, target, _data_levels(data, lv), data_label, o)
+    yl = _band_ylims([X[:, first(s)] for s in segments], lv, k, dp)
+    isnothing(yl) || (ylims --> yl)    # before the series, which take the attributes as they are when made
     if !isnothing(dp)
         @series begin
             dp
