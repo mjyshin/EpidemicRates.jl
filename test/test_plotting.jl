@@ -67,6 +67,32 @@ end
     @test first(last(late).args) == PAST3[1].T .+ (-14:0)
 end
 
+@testset "every series carries the axis guides" begin
+    # The guides are subplot attributes, which a series takes as they are when it is made: any one series that
+    # misses them, when it is the only one drawn, leaves the axes unlabelled.
+    past = PAST3_POSTS[1]
+    guided(series) = !isempty(series) && all(series) do s
+        haskey(s.plotattributes, :xguide) && haskey(s.plotattributes, :yguide) &&
+            haskey(s.plotattributes, :legend)
+    end
+    for x in ((past,), (CURR,), (PAST3[1],), (PAST3[1], :incidence))
+        @test guided(recipe(x...))
+    end
+    for fc in (predict(past), predict(past, -14), predict(past, 0),              # one time: the data alone
+               predict(CURR, 0:20; nextwave = nothing), predict(CURR, 0; nextwave = nothing)),
+        target in (:incidence, :logincidence, :growth_rate)
+        @test guided(recipe(fc, target))
+        @test guided(recipe(fc, target; samples = 3, intervals = false))
+        @test guided(recipe(fc, target; data = false, intervals = false))      # nothing drawn but the axes
+    end
+    @test guided(recipe(past; data = false, intervals = false))
+    @test labels(recipe(predict(past, 0); data = false)) == [""]               # an empty series, unlabelled
+    # Nothing drawn to span: no limits rather than (Inf, -Inf).
+    @test EpidemicRates._band_ylims(Matrix{Float64}[], [0.9], 5, nothing) === nothing
+    @test all(s -> !haskey(s.plotattributes, :ylims),
+        recipe(predict(past, 0); samples = 3, data = false))
+end
+
 @testset "samples over bands do not widen the y-axis" begin
     fc = predict(CURR, 30; nextwave = nothing)
     ylims(series) = unique(get(s.plotattributes, :ylims, nothing) for s in series)
@@ -195,8 +221,8 @@ end
     @test all(s -> s.plotattributes[:seriescolor] == :black, series[1:3]) &&
           series[1].plotattributes[:fillcolor] == :black
     @test !any(s -> haskey(s.plotattributes, :linecolor), series)   # not passed on to the data
-    wave = recipe(CURR.wave, :incidence; fillcolor = :green)
-    @test wave[1].plotattributes[:seriescolor] == :green && wave[end].plotattributes[:seriescolor] == 1
+    wave = recipe(CURR.wave, :incidence; seriescolor = :green)              # a wave's `color` is its data's
+    @test all(s -> s.plotattributes[:seriescolor] == :green, wave)
 end
 
 @testset "opacities: the user's alphas scale the recipes'" begin
@@ -217,23 +243,26 @@ end
     @test recipe(fc; samples = 4, linealpha = 0.5)[4].plotattributes[:linealpha] ≈ 0.5 / 2
     @test recipe(fc; markeralpha = 0.5)[3].plotattributes[:markeralpha] == 0.5
     wave = recipe(CURR.wave, :incidence; seriesalpha = 0.5)
-    @test wave[1].plotattributes[:fillalpha] ≈ 1 / 6 && wave[end].plotattributes[:linealpha] == 0.5
+    @test wave[1].plotattributes[:fillalpha] ≈ 1 / 12 && wave[end].plotattributes[:markeralpha] == 0.5
     @test_throws ArgumentError recipe(fc; fillalpha = -1)
 end
 
-@testset "a wave: its data as an Estimate" begin
+@testset "a wave: its data, as in a forecast's plot" begin
     w = PastWave(PAST3[1]; growth_rate_std = 0.002)
     series = recipe(w)
     @test labels(series) == ["", "", "Data"]
-    line = series[3]
-    @test line.args == (w.t, w.growth_rate_mean)
-    @test line.plotattributes[:linewidth] == 3 && line.plotattributes[:seriescolor] == 1
-    @test line.plotattributes[:yguide] == "Growth rate" &&
-          line.plotattributes[:xguide] == "Time since wave start"
+    dots = series[3]
+    @test dots.args == (w.t, w.growth_rate_mean)
+    @test dots.plotattributes[:seriestype] == :scatter && dots.plotattributes[:seriescolor] == :black
+    @test dots.plotattributes[:yguide] == "Growth rate" &&
+          dots.plotattributes[:xguide] == "Time since wave start"
     @test series[1].plotattributes[:fillrange] ≈ w.growth_rate_mean .+ z90 * 0.002   # widest first
     @test series[2].plotattributes[:fillrange] ≈ w.growth_rate_mean .+ z50 * 0.002
-    @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 3, (1, 2))   # as the Estimate's bands
-    @test all(i -> series[i].plotattributes[:seriescolor] == 1, (1, 2))
+    @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 6, (1, 2))   # as the forecast's data's bands
+    @test all(i -> series[i].plotattributes[:seriescolor] == :black, (1, 2))
+    # The same series as the data of a forecast of the wave.
+    fc = predict(PAST3_POSTS[1])
+    @test [s.args for s in recipe(fc.wave, :incidence)] == [s.args for s in recipe(fc)[1:3]]
 
     inc = recipe(w, :incidence)                                       # exp of the log incidence's intervals
     @test inc[3].args[2] ≈ exp.(w.logincidence_mean) &&
@@ -248,10 +277,40 @@ end
     cw = CURR.wave
     @test recipe(cw, :growth_rate)[end].args == (cw.t, cw.growth_rate_mean)
     custom = recipe(cw, :incidence; label = "Current", seriescolor = :red,
-        linewidth = 2)   # Plots turns `color` into `seriescolor`
+        markersize = 4)   # Plots turns `color` into `seriescolor`
     @test labels(custom) == ["", "", "Current"] &&
           all(s -> s.plotattributes[:seriescolor] == :red, custom)
-    @test custom[3].plotattributes[:linewidth] == 2
+    @test custom[3].plotattributes[:markersize] == 4
     @test_throws ArgumentError recipe(CURR_PRIOR.wave, :incidence)   # no log incidence
     @test_throws ArgumentError recipe(w, :rate)
+end
+
+@testset "the user's times" begin
+    w = PAST3[1]
+    dates = Date(2020, 3, 1) .+ Day.(Int.(w.t))
+    at = recipe(dates, w, :incidence)                                  # a wave, at its observations' dates
+    @test last(at).args == (dates, exp.(w.logincidence_mean)) && last(at).plotattributes[:xguide] == "Time"
+    @test only(recipe(dates, w)).args == (dates, w.growth_rate_mean)    # the growth rate by default
+    @test_throws DimensionMismatch recipe(dates[2:end], w)
+
+    fc = predict(CURR, -7:20; nextwave = nothing)
+    when = Date(2020, 4, 1) .+ Day.(-7:20)
+    clock, user = recipe(fc), recipe(when, fc)
+    @test length(user) == length(clock) - 3                            # all but the data's three series
+    @test isequal([s.args[2] for s in user], [s.args[2] for s in clock[4:end]])   # the same values,
+    @test all(s -> eltype(s.args[1]) == Date, user)                    # at the dates
+    @test labels(user) == labels(clock)[4:end]
+    @test recipe(when, fc, :growth_rate)[end - 1].args[2] == recipe(fc, :growth_rate)[end - 1].args[2]
+    @test_throws DimensionMismatch recipe(when[2:end], fc)
+    @test_throws ArgumentError recipe(when, fc; data = true)           # the data have the wave's times
+    @test labels(recipe(when, fc; data = false)) == labels(user)
+
+    # Samples are a series a draw on dates, which cannot hold the NaN that joins them on numbers.
+    ns = count(s -> get(s.plotattributes, :linewidth, nothing) == 0.5, recipe(when, fc; samples = 4))
+    @test ns == 2 * 4                                                  # the Estimate's and the Forecast's
+    @test count(s -> get(s.plotattributes, :linewidth, nothing) == 0.5, recipe(fc; samples = 4)) == 2
+    hours = DateTime(2020, 4, 1) .+ Dates.Hour.(0:(length(fc.t) - 1))
+    @test all(s -> eltype(s.args[1]) == DateTime, recipe(hours, fc))
+    numbers = 100 .+ fc.t                                              # or any numbers
+    @test recipe(numbers, fc)[end - 1].args[1] == numbers[findlast(≤(fc.wave.tlast), fc.t):end]   # its median
 end
