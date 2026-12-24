@@ -62,6 +62,9 @@ end
     @test labels(recipe(predict(CURR, 0:20; nextwave = nothing))) ==
           ["", "", "Data", "", "", "", "Forecast"]
     @test labels(recipe(predict(PAST3_POSTS[1]))) == ["", "", "Data", "", "", "Estimate"]   # a hindcast
+    late = recipe(predict(PAST3_POSTS[1], -14))                       # started late, within the data
+    @test labels(late) == ["", "", "Data", "", "", "Estimate"]
+    @test first(last(late).args) == PAST3[1].T .+ (-14:0)
 end
 
 @testset "samples over bands do not widen the y-axis" begin

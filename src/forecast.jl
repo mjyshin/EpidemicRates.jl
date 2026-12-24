@@ -79,6 +79,13 @@ waves after it, and return a [`WaveForecast`](@ref). Each posterior draw gives o
 horizons, return the whole wave at its own times instead, past or current, started at its first
 observation: how the fitted growth rates, integrated, reproduce the incidence.
 
+A past wave ends at its `T` and has no waves after it, so its horizons count back from `T` and must be
+`≤ 0`, and it takes no `nextwave`. A number `h ≤ 0` means the daily horizons from `h` to `0`, ending at `T`:
+`predict(past, -14)` starts 14 days before the wave's end, and `predict(past, -past.wave.T)` covers the
+whole wave, as `predict(past)` does on its observation times. The posterior has seen the whole wave, so
+this is the fit started late, not a forecast of data it has not seen: for that, fit a
+[`CurrentWave`](@ref) to the data up to the earlier date.
+
 The forecast starts from the log incidence of the wave: at the earliest horizon if it is negative, and at the last
 observation otherwise. `predict(curr, -7:49)` starts 7 days before the last observation, which lessens the
 pull of the most recent oscillations. Each draw sets the log incidence there to a draw from
@@ -105,11 +112,7 @@ function StatsAPI.predict(
         nextwave = _with_wave(post.model.prior, post), residual::Bool = true,
         rng::AbstractRNG = Random.default_rng())
     w = _with_logincidence(post.wave, logincidence_mean, logincidence_std)
-    isempty(h) && throw(ArgumentError("give at least one horizon."))
-    h = collect(Float64, h)
-    t = w.tlast .+ h
-    all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
-    return _forecast(post, t, w.tlast + min(minimum(h), 0.0), w; h, nextwave, residual, rng)
+    return _predict_horizons(post, w, h; nextwave, residual, rng)
 end
 
 function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Real; kwargs...)
@@ -117,6 +120,34 @@ function StatsAPI.predict(post::WavePosterior{<:Any, <:CurrentWave}, h::Real; kw
         throw(DomainError(h, "a number of days ahead must be non-negative; give negative \
         horizons as a range, as -7:h."))
     return predict(post, 0:h; kwargs...)
+end
+
+function StatsAPI.predict(
+        post::WavePosterior{<:Any, <:PastWave}, h::AbstractVector{<:Real};
+        logincidence_mean = post.wave.logincidence_mean, logincidence_std = post.wave.logincidence_std,
+        residual::Bool = true, rng::AbstractRNG = Random.default_rng())
+    all(≤(0), h) ||
+        throw(DomainError(h, "a past wave ends at T and has no waves after it; give horizons ≤ 0, \
+        counted back from T."))
+    w = _with_logincidence(post.wave, logincidence_mean, logincidence_std)
+    return _predict_horizons(post, w, h; nextwave = nothing, residual, rng)
+end
+
+# Daily from `h` to the wave's end, which the grid keeps when `h` is not a whole number of days.
+function StatsAPI.predict(post::WavePosterior{<:Any, <:PastWave}, h::Real; kwargs...)
+    h ≤ 0 ||
+        throw(DomainError(h, "a past wave ends at T and has no waves after it; give a number of days \
+        back from T, ≤ 0, as -14."))
+    return predict(post, reverse(0:-1:h); kwargs...)
+end
+
+# The draws at the horizons `h` from the wave's end, started at the earliest horizon if it is negative.
+function _predict_horizons(post, w, h; nextwave, residual, rng)
+    isempty(h) && throw(ArgumentError("give at least one horizon."))
+    h = collect(Float64, h)
+    t = _tend(w) .+ h
+    all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
+    return _forecast(post, t, _tend(w) + min(minimum(h), 0.0), w; h, nextwave, residual, rng)
 end
 
 function StatsAPI.predict(

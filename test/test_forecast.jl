@@ -107,7 +107,29 @@ end
     @test predict(nolog; logincidence_mean = w.logincidence_mean, residual = false).t == w.t
     whole = predict(CURR; logincidence_mean = [zeros(5); LOGX30], residual = false)
     @test whole.t == T30 && whole.wave.logincidence_mean == LOGX30
-    @test_throws MethodError predict(post, 0:10)                               # no horizons past a past wave
+end
+
+@testset "a past wave's horizons count back from its end" begin
+    w = PAST3[1]
+    post = PAST3_POSTS[1]
+    θs = vec(post.wave_params)
+    exact(h) = predict(post, h; logincidence_std = 0, residual = false)
+    late = exact(-14)                                                          # a number: from -14 to 0
+    @test late.h == -14:0 && late.t == w.T .+ (-14:0) && late.anchor == w.T - 14 &&
+          all(isempty, late.nextwaves)
+    @test late.growth_rate ≈ [growth_rate(θ, s) for θ in θs, s in late.t]       # nothing after the wave
+    @test exact(-14:-2).t == w.T .+ (-14:-2) && exact(-14:-2).anchor == w.T - 14
+    @test exact(-w.T + 0.5).t == w.T .+ (-floor(w.T - 0.5):0)                  # the grid keeps the end
+    @test size(predict(post, -14; rng = Xoshiro(3)).incidence) == (length(post), 15)
+    whole, daily = predict(post; logincidence_std = 0, residual = false), exact(-w.T)
+    @test whole.t ⊆ daily.t &&                                                 # the whole wave, daily
+          daily.logincidence[:, indexin(whole.t, daily.t)] ≈ whole.logincidence
+    @test_throws DomainError predict(post, 0:10)                               # no waves after a past wave
+    @test_throws DomainError predict(post, -1:1)
+    @test_throws DomainError predict(post, 5)
+    @test_throws DomainError predict(post, -w.T - 1)                           # before the wave start
+    @test_throws ArgumentError predict(post, Float64[])
+    @test_throws MethodError predict(post, -14; nextwave = nothing)            # it takes no nextwave
 end
 
 @testset "forecast properties and summaries" begin
