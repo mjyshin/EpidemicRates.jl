@@ -86,7 +86,8 @@ end
 
 # With samples over bands, the y-axis spans the widest band and the data with its error bands, not the
 # samples, whose extreme draws would squash the bands; widened by 3% each side, as Plots widens its own. The
-# user's `ylims` replaces it, and `ylims = :auto` spans every series again. `nothing` without bands or samples.
+# user's `ylims` replaces it, and `ylims = :auto` spans every series again. `nothing` without bands or samples,
+# or without a range to span.
 function _band_ylims(Xs, levels, k, dp)
     (k > 0 && !isnothing(levels) && !isempty(levels)) || return nothing
     p = first(levels)
@@ -100,6 +101,7 @@ function _band_ylims(Xs, levels, k, dp)
         lo = min(lo, minimum(dp.f.(dp.mean .- z .* dp.std)))
         hi = max(hi, maximum(dp.f.(dp.mean .+ z .* dp.std)))
     end
+    isfinite(lo) && isfinite(hi) && hi > lo || return nothing     # nothing drawn, or a single value
     pad = 0.03 * (hi - lo)
     return (lo - pad, hi + pad)
 end
@@ -114,8 +116,8 @@ end
 # Data as dots over the central intervals of its error at the levels, mapped by the monotone `f` (`exp` for
 # the incidence, so that the intervals stay exact). The bands take the dots' colour at half the opacity of
 # the model's, so that black data sit lighter than the model behind it.
-struct _DataPlot{F, L}
-    t::Vector{Float64}
+struct _DataPlot{X, F, L}
+    t::X
     mean::Vector{Float64}
     std::Vector{Float64}
     f::F
@@ -124,7 +126,7 @@ struct _DataPlot{F, L}
     opacity::_Opacity
 end
 function _DataPlot(t, mean, std, f, levels, label, opacity)
-    _DataPlot(collect(Float64, t), collect(Float64, mean),
+    _DataPlot(collect(t), collect(Float64, mean),
         collect(Float64, std), f, isnothing(levels) ? Float64[] : levels, label, opacity)
 end
 
@@ -156,13 +158,21 @@ end
     end
 end
 
+# An empty series, for a plot that draws nothing else, to carry the axis guides and limits.
+struct _Axes end
+@recipe function f(::_Axes)
+    seriestype := :path
+    label := ""
+    Float64[], Float64[]
+end
+
 # Draws × times trajectories `X` at times `t`: `k` of the draws as thin lines (spread evenly over the draws,
 # so over every chain), then the bands at the levels and the median, labelled `name`. An Estimate is solid; a
 # Forecast dotted, its bands, samples and median lighter (the samples stay solid, since dots at their width are
 # noise). A legend entry takes its series' opacity, so a lighter median, or samples alone, put their label on
 # an empty series of full opacity.
-struct _Trajectories{C, N}
-    t::Vector{Float64}
+struct _Trajectories{X, C, N}
+    t::X
     X::Matrix{Float64}
     color::C
     name::N
@@ -179,13 +189,19 @@ _fade(tr::_Trajectories) = tr.forecast ? _FORECAST_FADE : 1
     t, X, k = tr.t, tr.X, tr.k
     if k > 0
         rows = unique(round.(Int, range(1, size(X, 1); length = k)))
-        @series begin
-            seriescolor := tr.color.line
-            linewidth --> 0.5
-            linealpha := _line(tr.opacity, _fade(tr) / sqrt(length(rows)))
-            label := ""
-            repeat([t; NaN], length(rows)),
-            vec([permutedims(X[rows, :]); fill(NaN, 1, length(rows))])
+        # One series of all the draws, split by NaN, on a numeric axis; one series a draw on another, such as
+        # dates, which cannot hold a NaN.
+        for (x, y) in (eltype(t) <: Real ?
+                       ((repeat([t; NaN], length(rows)),
+                         vec([permutedims(X[rows, :]); fill(NaN, 1, length(rows))])),) :
+                       ((t, X[r, :]) for r in rows))
+            @series begin
+                seriescolor := tr.color.line
+                linewidth --> 0.5
+                linealpha := _line(tr.opacity, _fade(tr) / sqrt(length(rows)))
+                label := ""
+                x, y
+            end
         end
         if isnothing(tr.levels)
             @series begin
@@ -271,8 +287,7 @@ end
     yguide --> "Growth rate"
     legend --> :topright
     dl = _data_levels(data, lv)
-    dp = isnothing(dl) ? nothing :
-         _DataPlot(w.t, w.growth_rate_mean, w.growth_rate_std, identity, dl, data_label, o)
+    dp = _wave_data(w.t, w, :growth_rate, dl, data_label, o)
     tend = w isa PastWave ? w.T : w.tlast
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
     R = _rates(post, tg, residual)
@@ -291,6 +306,11 @@ end
             dp
         end
     end
+    if isnothing(dp) && isnothing(lv) && k == 0
+        @series begin
+            _Axes()
+        end
+    end
     @series begin
         _Trajectories(tg, R, c, names[1], lv, k, false, o)
     end
@@ -301,31 +321,60 @@ end
     end
 end
 
-function _forecast_data(fc, target, levels, label, opacity)
-    isnothing(levels) && return nothing
-    w = fc.wave
-    target === :growth_rate &&
-        return _DataPlot(
-            w.t, w.growth_rate_mean, w.growth_rate_std, identity, levels, label, opacity)
-    isnothing(w.logincidence_mean) && return nothing
-    f = target === :incidence ? exp : identity
-    return _DataPlot(w.t, w.logincidence_mean, w.logincidence_std, f, levels, label, opacity)
-end
-
 const _GUIDES = (
     growth_rate = "Growth rate", logincidence = "Log incidence", incidence = "Incidence")
 
-# `plot(fc)` draws the incidence and `plot(fc, :growth_rate)` or `plot(fc, :logincidence)` the others.
-# Split at the last observation: an Estimate where a forecast that starts earlier overlaps the data, and
-# the Forecast after it, sharing the point at the split. Behind them, the data: the wave's growth rates or
-# its log incidence.
-@recipe f(fc::WaveForecast) = (fc, :incidence)
-
-@recipe function f(fc::WaveForecast, target::Symbol;
-        intervals = _INTERVALS, samples = false, data = true)
+function _check_target(target, what)
     target in keys(_GUIDES) ||
-        throw(ArgumentError("plot a forecast's :growth_rate, :logincidence or \
-        :incidence, not :$target."))
+        throw(ArgumentError("plot a $what's :growth_rate, :logincidence or :incidence, not :$target."))
+end
+
+# The data of the wave `w` as the quantity `target` at the times `x`, the same in every plot: `nothing` without
+# levels (no data) or without the log incidence it needs.
+function _wave_data(x, w, target, levels, label, opacity)
+    isnothing(levels) && return nothing
+    μ, σ = target === :growth_rate ? (w.growth_rate_mean, w.growth_rate_std) :
+           (w.logincidence_mean, w.logincidence_std)
+    isnothing(μ) && return nothing
+    return _DataPlot(x, μ, σ, target === :incidence ? exp : identity, levels, label, opacity)
+end
+
+# The times on the wave clock, `t` of a forecast or a wave, for the plots given no times of the user's.
+struct _WaveClock{V}
+    t::V
+end
+_times(x::_WaveClock) = x.t
+_times(x) = x
+_xguide(::_WaveClock) = "Time since wave start"
+_xguide(_) = "Time"
+
+function _check_times(x, n, what)
+    length(x) == n ||
+        throw(DimensionMismatch("$(length(x)) times for $n $what; give one time for each."))
+end
+
+# `plot(fc)` draws the incidence and `plot(fc, :growth_rate)` or `plot(fc, :logincidence)` the others, on the
+# wave clock. Split at the last observation: an Estimate where a forecast that starts earlier overlaps the
+# data, and the Forecast after it, sharing the point at the split. Behind them, the data: the wave's growth
+# rates or its log incidence. `plot(t, fc)` draws the same at the user's times `t`, one for each of `fc.t`
+# (dates, say), without the data, whose times are the wave's: add them with `plot!(tw, fc.wave, target)`.
+# With samples, the y-axis spans the cast's bands alone: give `ylims` to fit data added after.
+@recipe f(fc::WaveForecast) = (fc, :incidence)
+@recipe f(fc::WaveForecast, target::Symbol) = (_WaveClock(fc.t), fc, target)
+@recipe f(x::AbstractVector, fc::WaveForecast) = (x, fc, :incidence)
+
+@recipe function f(x::Union{AbstractVector, _WaveClock}, fc::WaveForecast, target::Symbol;
+        intervals = _INTERVALS, samples = false, data = nothing)
+    _check_target(target, "forecast")
+    clock = x isa _WaveClock
+    if !clock
+        _check_times(x, length(fc.t), "forecast times")
+        something(data, false) === false ||
+            throw(ArgumentError("the data are at the wave's times, not the forecast's; add them with \
+            plot!(tw, fc.wave, :$target), one time in tw for each observation."))
+    end
+    data = something(data, clock)
+    xs = _times(x)
     X = getproperty(fc, target)
     lv = _levels(intervals)
     k = _nsamples(samples, size(X, 1))
@@ -340,66 +389,56 @@ const _GUIDES = (
     filter!(s -> length(first(s)) ≥ 2, segments)
     data_label, names = _labels!(plotattributes, [s[2] for s in segments],
         !isempty(segments) && (!isnothing(lv) || k > 0))
-    dp = _forecast_data(fc, target, _data_levels(data, lv), data_label, o)
+    # Before the series, which take the attributes as they are when made: a forecast of one time draws the
+    # data alone, which must carry them.
+    xguide --> _xguide(x)
+    yguide --> _GUIDES[target]
+    legend --> :topright
+    dp = _wave_data(fc.wave.t, fc.wave, target, _data_levels(data, lv), data_label, o)
     yl = _band_ylims([X[:, first(s)] for s in segments], lv, k, dp)
-    isnothing(yl) || (ylims --> yl)    # before the series, which take the attributes as they are when made
+    isnothing(yl) || (ylims --> yl)
     if !isnothing(dp)
         @series begin
             dp
         end
     end
-    xguide --> "Time since wave start"
-    yguide --> _GUIDES[target]
-    legend --> :topright
+    if isnothing(dp) && (isempty(segments) || isnothing(lv) && k == 0)
+        @series begin
+            _Axes()
+        end
+    end
     for ((idx, _, forecast), name) in zip(segments, names)
         @series begin
-            _Trajectories(fc.t[idx], X[:, idx], c, name, lv, k, forecast, o)
+            _Trajectories(xs[idx], X[:, idx], c, name, lv, k, forecast, o)
         end
     end
 end
 
 # `plot(w)` draws a wave's growth rates and `plot(w, :logincidence)` or `plot(w, :incidence)` its log
-# incidence or incidence on the wave clock, with the quantities and guides of `plot(fc, target)`, drawn as
-# the Estimate of `plot(post)`: a line of width 3 over central intervals of the data's error at the levels of
-# `intervals` (from `growth_rate_std` or `logincidence_std`; none where it is zero), in colour 1 or the
-# `color` given, and labelled "Data" or the `label` given.
+# incidence or incidence on the wave clock, with the quantities and guides of `plot(fc, target)`, as the data
+# of `plot(fc)`: dots over central intervals of their error at the levels of `intervals` (from
+# `growth_rate_std` or `logincidence_std`; none where it is zero), in black or the `color` (or
+# `markercolor`) given, and labelled "Data" or the `label` given. `plot(t, w)` draws them at the user's times
+# `t`, one for each observation.
 @recipe f(w::AbstractWave) = (w, :growth_rate)
+@recipe f(w::AbstractWave, target::Symbol) = (_WaveClock(w.t), w, target)
+@recipe f(x::AbstractVector, w::AbstractWave) = (x, w, :growth_rate)
 
-@recipe function f(w::AbstractWave, target::Symbol; intervals = _INTERVALS)
-    target in keys(_GUIDES) ||
-        throw(ArgumentError("plot a wave's :growth_rate, :logincidence or :incidence, not :$target."))
-    μ, σ = target === :growth_rate ? (w.growth_rate_mean, w.growth_rate_std) :
-           (w.logincidence_mean, w.logincidence_std)
-    isnothing(μ) &&
+@recipe function f(x::Union{AbstractVector, _WaveClock}, w::AbstractWave, target::Symbol;
+        intervals = _INTERVALS)
+    _check_target(target, "wave")
+    x isa _WaveClock || _check_times(x, length(w), "observations")
+    target === :growth_rate || !isnothing(w.logincidence_mean) ||
         throw(ArgumentError("the wave has no log incidence to plot as :$target; give logincidence_mean."))
-    f = target === :incidence ? exp : identity
-    lv = something(_levels(intervals), Float64[])
-    c = _take_color!(plotattributes)
     o = _take_opacity!(plotattributes)
+    c = pop!(plotattributes, :seriescolor, nothing)
+    isnothing(c) || (markercolor --> c)
     lab = pop!(plotattributes, :label, "Data")
-    xguide --> "Time since wave start"
+    xguide --> _xguide(x)
     yguide --> _GUIDES[target]
     legend --> :topright
-    if any(>(0), σ)
-        for p in lv
-            z = quantile(Normal(), (1 + p) / 2)
-            @series begin
-                seriestype := :path
-                label := ""
-                linewidth := 0
-                fillrange := f.(μ .+ z .* σ)
-                fillalpha := _fill(o, _alpha(lv))
-                seriescolor := c.fill
-                w.t, f.(μ .- z .* σ)
-            end
-        end
-    end
     @series begin
-        seriestype := :path
-        label := lab
-        linewidth --> 3
-        linealpha := _line(o, 1)
-        seriescolor := c.line
-        w.t, f.(μ)
+        _wave_data(_times(x), w, target, something(_data_levels(intervals, _levels(intervals)), Float64[]),
+            lab, o)
     end
 end

@@ -1,6 +1,7 @@
 # Shared helpers and fixtures. The fixtures are small fits (100 draws × 2 chains), made once and reused by
 # the Core tests, which check that the pieces fit together; the Statistical tests make their own, larger fits.
 
+using Dates: Dates, Date, DateTime, Day
 using Distributions: Beta, LogNormal
 using KernelFunctions: Matern52Kernel, kernelmatrix, with_lengthscale
 using LinearAlgebra: I, cholesky
@@ -52,10 +53,10 @@ RecipesBase.is_key_supported(::Symbol) = true
 
 # The series of a recipe, with nested recipes (the data, the trajectories, the default quantity of a forecast
 # or a wave) expanded as Plots would, and their labels.
-const _NESTED = Union{EpidemicRates._DataPlot, EpidemicRates._Trajectories, WaveForecast,
-    EpidemicRates.AbstractWave}
+const _NESTED = Union{EpidemicRates._DataPlot, EpidemicRates._Trajectories, EpidemicRates._Axes,
+    EpidemicRates._WaveClock, WaveForecast, EpidemicRates.AbstractWave}
 function recipe(d::AbstractDict, x...)
-    nested(s) = !isempty(s.args) && first(s.args) isa _NESTED
+    nested(s) = any(a -> a isa _NESTED, s.args)
     expand(s) = nested(s) ? recipe(copy(s.plotattributes), s.args...) : [s]
     return reduce(vcat, expand.(RecipesBase.apply_recipe(d, x...)); init = Any[])
 end
