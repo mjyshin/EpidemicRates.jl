@@ -134,12 +134,18 @@ end
     w = CURR_PRIOR.wave
     @test_throws ArgumentError fit(WaveModel(), w)                    # a current wave needs a duration prior
     @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior()), w)
-    white = fit(IndependentPrior(), PAST3_POSTS[1:2]; model = WaveModel(; residual = WhiteResidual()))
-    @test !haskey(white.marginals, :l)
-    @test_throws ArgumentError fit(WaveModel(; prior = white), w)     # no l for the default GP residual
-    fixed = fit(IndependentPrior(), PAST3_POSTS[1:2]; model = WaveModel(; shape = 1))
-    @test !any(k -> haskey(fixed.marginals, k), (:κ, :κ1, :κ2, :κ3, :κ4, :s_zero))   # a fixed κ has none
-    @test_throws ArgumentError fit(WaveModel(; prior = fixed), w)     # but the smooth shape needs s_zero
+    # A learned prior is over the parameters of the model its waves were fitted with: one model for all of
+    # them, and the same model for the wave it is placed on.
+    @test_throws ArgumentError fit(IndependentPrior(), [PAST3_POSTS[1]; κpost])
+    @test_throws ArgumentError WaveModel(; prior = PRIOR3, residual = WhiteResidual())
+    @test_throws ArgumentError WaveModel(; prior = PRIOR3, shape = 1)
+    @test_throws ArgumentError WaveModel(; prior = PRIOR3, padding = NoPadding())
+    @test_throws ArgumentError WaveModel(; prior = PRIOR3, residual = GPResidual(; l = 5))
+    @test WaveModel(WaveModel(); prior = PRIOR3).prior === PRIOR3     # the model the waves were fitted with
+    @test !haskey(κprior.marginals, :l)                                # a white residual has no lengthscale
+    # A prior built from marginals carries no model: any model whose coordinates it has.
+    @test_throws ArgumentError fit(WaveModel(; prior = IndependentPrior(κprior.marginals)), w)   # needs s_zero
+    @test WaveModel(; prior = IndependentPrior(PRIOR3.marginals), residual = WhiteResidual()) isa WaveModel
 end
 
 @testset "DefaultPrior's spread is the coefficient of variation" begin

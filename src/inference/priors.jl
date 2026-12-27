@@ -111,7 +111,7 @@ function marginals(p::IndependentPrior, m::WaveModel, ::AbstractWave)
         _shape_keys(m)...)
     missing_keys = filter(k -> !haskey(p.marginals, k), need)
     isempty(missing_keys) || throw(ArgumentError("the prior lacks the coordinates \
-        $(missing_keys) of this model; fit it with the same `shape` and `residual`."))
+        $(missing_keys) of this model."))
     foreach(k -> _check_shapeprior(m.shape, p.marginals[k]), _shape_keys(m.shape, _padded(m)))
     need = haskey(p.marginals, :wave_size) ? (need..., :wave_size) : need
     return NamedTuple{need}(map(k -> p.marginals[k], need))
@@ -126,7 +126,7 @@ function _check_shapeprior(::ContinuousShape, d)
 end
 
 """
-    fit(prior::IndependentPrior, posteriors; model = first(posteriors).model)
+    fit(prior::IndependentPrior, posteriors)
 
 Fit the prior to the pooled posterior draws of past waves, with equal weight per wave, each marginal by
 maximum likelihood: the amplitudes, the duration `T`, `ϵ` and a sampled `l` by log-normals, the timing
@@ -135,10 +135,30 @@ interval, `s_zero` by a log-normal, and the `wave_size` by a
 log-normal on the waves' observed sizes, one per wave. With `prior.wave_size = false` the size is left out even when the waves have sizes, and a prior
 refitted with a further wave, as [`predict`](@ref) does, keeps the choice.
 """
-function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior};
-        model::WaveModel = first(posts).model)
+function fit(p::IndependentPrior, posts::AbstractVector{<:WavePosterior})
     isempty(posts) && throw(ArgumentError("no posteriors to fit the prior to."))
+    model = first(posts).model
+    for post in posts
+        _check_likelihood(model, post.model, "another past wave was fitted with")
+    end
     return _fit_waves(p.wave_size, model, map(_thin, posts))
+end
+
+# A prior learned from past waves is over the parameters of the likelihood they were fitted with: their
+# shape, padding and residual. It is learned from waves fitted with one likelihood, and placed on a model
+# with that likelihood. A default prior, or one built from marginals, adapts to any model.
+_check_likelihood(::AbstractWavePrior, _, _) = nothing
+function _check_likelihood(p::IndependentPrior, m, what)
+    isnothing(p.waves) || _check_likelihood(p.waves.model, m, what)
+    return nothing
+end
+function _check_likelihood(learned::WaveModel, m, what)
+    for k in (:shape, :padding, :residual)
+        getfield(learned, k) == getfield(m, k) || throw(ArgumentError("the prior is learned from waves \
+            fitted with $k = $(getfield(learned, k)), but $what $k = $(getfield(m, k)); fit every wave with \
+            one model, and place the learned prior on it with WaveModel(model; prior)."))
+    end
+    return nothing
 end
 
 # The draws of one wave that a prior is fitted to.
