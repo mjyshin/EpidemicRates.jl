@@ -47,11 +47,13 @@ last; observations before the first start are dropped.
   Given `logincidence_mean`, each past wave also gets its `wave_size`: the trapezoidal integral of the
   incidence between its start and the next, interpolated linearly at the starts as `T` is.
 - `min_prominence`: drop the starts whose minimum of the log incidence, the integral of the rates, is
-  less deep than this on either side: the topographic prominence of Peaks.jl (`peakproms`), the rise to
-  the highest point before the log incidence falls below the minimum again or the series ends. It is in
-  log units, so `log(1.25)` keeps the minima that the incidence rises 25% above on both sides. A start
-  near the end of the series counts once the incidence has risen that much since. The default `0` keeps
-  every start; raise it until shallow dips stop splitting waves.
+  less deep than this on either side: the topographic prominence, the rise to the highest point before
+  the log incidence falls below the minimum again or the series ends. It is in log units, so `log(1.25)`
+  keeps the minima that the incidence rises 25% above on both sides. The lowest minimum since the last
+  start counts before it has risen that much, as soon as the incidence fell that much into it, while the
+  incidence has not fallen below it since and the rate at the last observation is ≥ 0: a new wave is the
+  current wave from its first days, and merges back into the wave before otherwise. The default `0`
+  keeps every start; raise it until shallow dips stop splitting waves.
 - `min_duration`: starts closer than this, after `min_prominence`, are merged by keeping the deepest
   minimum of the log incidence.
 - `starts`: the wave starts themselves, in the units of `t`, in place of the zero crossings.
@@ -79,8 +81,9 @@ function segment(r::AbstractVector{<:Real},
     if isnothing(starts)
         R = _cumtrapz(t, r)
         s, j = _upcrossings(t, r)
-        s = s[_prominent(R, j, min_prominence)]
-        s = _separate(s, _interpolate(t, R, s), min_duration)
+        keep = _prominent(R, j, min_prominence)
+        _keep_last!(keep, R, r, j, min_prominence)
+        s = _separate(s[keep], _interpolate(t, R, s[keep]), min_duration)
     else
         s = sort!(collect(Float64, starts))
         s = s[first(t) .≤ s .≤ last(t)]
@@ -91,10 +94,11 @@ function segment(r::AbstractVector{<:Real},
            diff(_interpolate(t, _cumtrapz(t, exp.(x)), s))
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n)
                for k in eachindex(s)]
-    past = map(1:(length(s) - 1)) do k
+    past = PastWave{Float64}[]                     # typed, for a series with one start and no past wave
+    for k in 1:(length(s) - 1)
         i = indices[k]
-        PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], growth_rate_std = σ[i],
-            logincidence_mean = slice(x, i), logincidence_std = s_x[i], wave_size = size[k], start = s[k], i)
+        push!(past, PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], growth_rate_std = σ[i],
+            logincidence_mean = slice(x, i), logincidence_std = s_x[i], wave_size = size[k], start = s[k], i))
     end
     i = last(indices)
     current = CurrentWave(
@@ -123,11 +127,70 @@ function _upcrossings(t, r)
 end
 
 # Whether each crossing's minimum of the log incidence `R` has a prominence of at least `min_prominence`.
-# Peaks.jl measures it at the lower of the two grid points around the crossing, a local minimum of R.
+# Crossings on one flat stretch of R share its minimum: the first of them keeps it, with its own start.
 function _prominent(R, j, min_prominence)
     (iszero(min_prominence) || isempty(j)) && return trues(length(j))
-    _, proms = peakproms([R[i] ≤ R[i + 1] ? i : i + 1 for i in j], R)
-    return proms .≥ min_prominence
+    keep = falses(length(j))
+    last_m = 0
+    for (n, i) in enumerate(j)
+        m = _trough(R, i)
+        m == last_m && continue
+        last_m = m
+        keep[n] = _is_prominent(R, m, min_prominence)
+    end
+    return keep
+end
+
+# The minimum of `R` at the crossing between grid points i and i + 1: the lower of the two, at the first
+# point of a flat stretch.
+function _trough(R, i)
+    m = R[i] ≤ R[i + 1] ? i : i + 1
+    while m > 1 && R[m - 1] == R[m]
+        m -= 1
+    end
+    return m
+end
+
+# Whether the topographic prominence of `R` at the minimum `m` reaches `p`: on each side, the rise to the
+# highest point before R falls below R[m] or the series ends. Of two equal minima the later counts as the
+# deeper, so the earlier is bounded by the rise between them. A side without observations has risen by
+# zero, as has a side where R falls at once: across a rate positive for one observation alone, the
+# trapezoidal R can fall on both sides of the crossing, which is then not prominent. Each side stops once
+# it has risen by `p`, so a long trend is not scanned to its end.
+_is_prominent(R, m, p) = _rises_before(R, m, p) && _rises_after(R, m, p)
+
+_rises_before(R, m, p) = _rises(R, m, p, (m - 1):-1:1, <)
+function _rises_after(R, m, p)
+    e = m                                           # the end of a flat minimum
+    while e < length(R) && R[e + 1] == R[m]
+        e += 1
+    end
+    return _rises(R, m, p, (e + 1):length(R), ≤)
+end
+function _rises(R, m, p, ks, below)
+    for k in ks
+        below(R[k], R[m]) && return false
+        R[k] - R[m] ≥ p && return true
+    end
+    return false
+end
+
+# The latest wave starts before its rise reaches `p`, at the lowest minimum of the log incidence since the
+# last start: if the log incidence fell by `p` into it, has not fallen below it since, and the rate at the
+# last observation is ≥ 0. The latest wave is then the current one from its first days, instead of the end
+# of the wave before; rates that cross zero more than once at the minimum do not matter, and a dip during
+# the rise of a wave has not fallen by `p`. A rise smaller than `p` that has turned down is a rebound, not a
+# new wave, as with the interior rule. On a flat minimum the start is the first crossing's, as in
+# `_prominent`.
+function _keep_last!(keep, R, r, j, p)
+    (iszero(p) || isempty(j) || last(r) < 0) && return keep
+    after = something(findlast(keep), 0) + 1        # the crossings since the last start
+    after > length(j) && return keep
+    k = after - 1 + argmin([R[_trough(R, i)] for i in view(j, after:length(j))])   # the first, on a tie
+    m = _trough(R, j[k])
+    after > 1 && _trough(R, j[after - 1]) == m && return keep    # the last start's own flat minimum
+    all(≥(R[m]), view(R, m:length(R))) && _rises_before(R, m, p) && (keep[k] = true)
+    return keep
 end
 
 function _cumtrapz(t, r)

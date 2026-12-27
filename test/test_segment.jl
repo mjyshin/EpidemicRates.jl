@@ -52,12 +52,74 @@ end
     # The prominences are 0.19, 0.67 and 0.99; the first is bounded by the start of the series, which the
     # log incidence rises only 0.19 above.
     @test segment(series(181); min_prominence = 0.3).starts ≈ starts3[2:3] atol = 0.1
-    # Five days into wave 3 the incidence has barely risen, so wave 2 is still the current wave.
+    # Five days into wave 3 the incidence has barely risen, but it fell into the start and the rates have
+    # stayed positive since: wave 3 is the current wave.
     early = segment(series(150); min_prominence = 0.1)
-    @test early.starts ≈ starts3[1:2] atol = 0.1
-    @test early.current.tlast ≈ 150 - starts3[2] atol = 0.1
+    @test early.starts ≈ starts3 atol = 0.1
+    @test early.current.tlast ≈ 150 - starts3[3] atol = 0.1
+    @test last(early.past).T ≈ starts3[3] - starts3[2] atol = 0.1
     @test segment(series(150)).starts ≈ starts3 atol = 0.1     # the default keeps every start
     @test_throws DomainError segment(r; min_prominence = -1)
+end
+
+@testset "a crossing without a trough of its own is not prominent" begin
+    # A rate positive for one observation: the log incidence, integrated by the trapezoid, falls on both
+    # sides of the crossing, so the crossing has no minimum. Real-time rates near zero do this.
+    blip = [fill(-0.01, 20); -0.0044; 0.0013; -0.0018; fill(-0.01, 10); fill(0.02, 30)]
+    w = segment(blip; min_prominence = 0.1)
+    @test only(w.starts) ≈ 33 + 1 / 3                               # the real trough, not the blip
+    @test length(segment(blip).starts) == 2                          # the default keeps both crossings
+    # A flat stretch of the log incidence, from rates that cancel: the second crossing's minimum is the
+    # first's plateau, so it counts once.
+    flat = [fill(-0.02, 10); -0.01; 0.01; -0.01; 0.01; fill(0.03, 20)]
+    w = segment(flat; min_prominence = 0.1)
+    @test only(w.starts) ≈ 11.5
+    # The same blip after a real trough, which Peaks.jl measured as 2.5e-4 prominent: any min_prominence
+    # above zero now drops it.
+    w = segment([fill(-0.01, 15); fill(0.02, 15); fill(-0.01, 10); 0.0013; -0.0018; fill(-0.01, 10);
+        fill(0.02, 20)]; min_prominence = 1e-4)
+    @test w.starts ≈ [15 + 1 / 3, 52 + 1 / 3]
+    # Two equal minima: the later counts as the deeper, so the earlier is bounded by the rise between them.
+    R = [5.0, 0, 3, 0, 5]
+    @test !EpidemicRates._is_prominent(R, 2, 3.5) && EpidemicRates._is_prominent(R, 2, 3)
+    @test EpidemicRates._is_prominent(R, 4, 5) && !EpidemicRates._is_prominent(R, 4, 5.5)
+    @test EpidemicRates._is_prominent([5.0, 1, 0, 0, 0, 4], 3, 4)  # a flat minimum, measured past its end
+    # A minimum at the last observation has not risen on its right, so it is not prominent; it starts the
+    # current wave because the rate is positive there, and not once the rate is negative again.
+    @test length(segment([fill(-0.02, 5); fill(0.02, 10); fill(-0.02, 20); 0.001]; min_prominence = 0.01).starts) == 2
+    @test length(segment([fill(-0.02, 5); fill(0.02, 10); fill(-0.02, 20); 0.001; -0.001];
+        min_prominence = 0.01).starts) == 1
+end
+
+@testset "the last start counts while the rates stay positive" begin
+    # The rate turns negative again after the crossing: a dip, and wave 2 goes on.
+    r = series(150)
+    r[end] = -1e-3
+    @test segment(r; min_prominence = 0.1).starts ≈ starts3[1:2] atol = 0.1
+    # A dip during the rise of a wave: the incidence did not fall into it, so it starts no wave.
+    rise = [fill(-0.02, 15); fill(0.02, 10); -0.001; fill(0.01, 5)]
+    @test only(segment(rise; min_prominence = 0.1).starts) ≈ 15.5
+    @test length(segment(rise).starts) == 2                          # the default keeps every start
+    # Two crossings on one flat minimum at the end: one start.
+    @test only(segment([fill(0.02, 5); fill(-0.02, 10); -0.01; 0.01; -0.01; 0.01; 0.02];
+        min_prominence = 0.1).starts) ≈ 16.5
+    # Rates that cross zero again at the minimum: the start is the minimum's, and no wave is lost.
+    r = series(150)
+    r[ceil(Int, starts3[3]) + 1] = -1e-4
+    @test segment(r; min_prominence = 0.1).starts ≈ starts3 atol = 0.1
+    wobble = [fill(0.02, 20); fill(-0.02, 20); -0.002; 0.001; -0.0005; 0.002; 0.004; 0.004]
+    @test only(segment(wobble; min_prominence = 0.1).starts) ≈ 41 + 2 / 3
+    # A shallow dip just after a start not yet prominent: one wave, from the start.
+    @test only(segment([fill(-0.02, 15); fill(0.02, 3); fill(-0.01, 2); fill(0.01, 3)];
+        min_prominence = 0.1).starts) ≈ 15.5
+    # Given starts are kept as they are.
+    @test segment(series(150); starts = starts3[1:2]).starts ≈ starts3[1:2]
+end
+
+@testset "a series with one start has no past waves" begin
+    w = segment([fill(-0.02, 5); fill(0.02, 10)])
+    @test isempty(w.past) && w.past isa Vector{<:PastWave} && length(w) == 1
+    @test only(w.starts) ≈ 5.5
 end
 
 @testset "segment with missing observations" begin
