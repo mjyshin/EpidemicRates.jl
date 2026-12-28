@@ -181,3 +181,16 @@ end
         padding isa CurvedPadding && @test all(θ -> length(θ.ramp) == 3 && all(s -> 0 ≤ s ≤ 2.1, θ.ramp), θs)
     end
 end
+
+@testset "a current wave of one or two observations" begin
+    # `segment` starts the current wave at the first days of a new wave: it is fitted and forecast mostly
+    # from its prior.
+    for n in (1, 2)
+        t = collect(0.5:1.0:(n - 0.5))
+        w = CurrentWave(fill(0.003, n), t; logincidence_mean = fill(log(100), n), logincidence_std = 0.05)
+        post = fit(WaveModel(; prior = PRIOR3), w; SMALL..., rng = Xoshiro(70 + n))
+        fc = predict(post, 0:14; rng = Xoshiro(71))
+        @test size(fc.growth_rate) == (length(post), 15) && all(isfinite, fc.logincidence)
+        @test median(fc.growth_rate[:, end]) > 0                    # the wave grows, as its prior does
+    end
+end

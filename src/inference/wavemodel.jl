@@ -62,6 +62,7 @@ struct WaveModel{K <: AbstractShapeSpec, R <: AbstractResidual, P <: AbstractWav
     function WaveModel(; shape = SmoothShape(), padding::AbstractPadding = LinearPadding(),
             residual::AbstractResidual = GPResidual(), prior::AbstractWavePrior = DefaultPrior())
         shape = _shapespec(shape)
+        _check_likelihood(prior, (; shape, padding, residual), "this model has")
         return new{typeof(shape), typeof(residual), typeof(prior), typeof(padding)}(
             shape, residual, prior, padding)
     end
