@@ -314,3 +314,12 @@ end
     numbers = 100 .+ fc.t                                              # or any numbers
     @test recipe(numbers, fc)[end - 1].args[1] == numbers[findlast(≤(fc.wave.tlast), fc.t):end]   # its median
 end
+
+@testset "Float32 storage" begin
+    # Plots of Float32 posteriors and forecasts draw the same series as their Float64 originals.
+    p32 = WavePosterior{Float32}(CURR)
+    @test labels(recipe(p32)) == labels(recipe(CURR))
+    fc32 = predict(p32, 14; rng = Xoshiro(84))
+    @test labels(recipe(fc32)) == labels(recipe(predict(CURR, 14; rng = Xoshiro(84))))
+    @test labels(recipe(fc32, :growth_rate)) == labels(recipe(predict(CURR, 14; rng = Xoshiro(84)), :growth_rate))
+end

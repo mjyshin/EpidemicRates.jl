@@ -163,8 +163,8 @@ end
 
 # The draws of one wave that a prior is fitted to.
 function _thin(post::WavePosterior)
-    (θ = vec(post.wave_params), ϵ = vec(_ϵ(post)),
-        l = (l = _l(post); isnothing(l) ? nothing : vec(l)),
+    (θ = map(_f64, vec(post.wave_params)), ϵ = Float64.(vec(_ϵ(post))),
+        l = (l = _l(post); isnothing(l) ? nothing : Float64.(vec(l))),
         wave_size = post.wave isa PastWave ? post.wave.wave_size : nothing)
 end
 

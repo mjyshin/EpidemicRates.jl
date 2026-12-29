@@ -194,3 +194,42 @@ end
         @test median(fc.growth_rate[:, end]) > 0                    # the wave grows, as its prior does
     end
 end
+
+@testset "Float32 storage" begin
+    # A forecast from a Float32 posterior is computed in Float64 and stored in Float32.
+    for post in (CURR, CURR_PRIOR)                                  # the default next wave, and a learned prior
+        p32 = WavePosterior{Float32}(post)
+        fc = predict(post, 0:21; logincidence_mean = LOGX30, logincidence_std = 0.05, rng = Xoshiro(81))
+        fc32 = predict(p32, 0:21; logincidence_mean = LOGX30, logincidence_std = 0.05, rng = Xoshiro(81))
+        @test fc32 isa WaveForecast{Float32} && fc isa WaveForecast{Float64}
+        @test eltype(fc32.growth_rate) == eltype(fc32.logincidence) == eltype(fc32.incidence) == Float32
+        @test fc32.h == fc.h && fc32.t == fc.t && fc32.anchor == fc.anchor
+        @test fc32.logincidence ≈ fc.logincidence rtol = 1e-5
+        @test fc32.growth_rate ≈ fc.growth_rate rtol = 1e-4
+        @test length.(fc32.nextwaves) == length.(fc.nextwaves)
+        @test all(ν -> ν isa Vector{Tuple{Float32, WaveParams{Float32}}}, fc32.nextwaves)
+        @test median(fc32).incidence ≈ median(fc).incidence rtol = 1e-4
+        @test quantile(fc32, [0.1, 0.9]).logincidence ≈ quantile(fc, [0.1, 0.9]).logincidence rtol = 1e-4
+        peak, peak32 = fc.incidence_peak, fc32.incidence_peak
+        @test all(isapprox.(peak32.time, peak.time; rtol = 1e-4, nans = true))
+        @test all(isapprox.(peak32.value, peak.value; rtol = 1e-4, nans = true))
+        # Converting a computed forecast rounds it; its posterior is converted too.
+        conv = WaveForecast{Float32}(fc)
+        @test conv isa WaveForecast{Float32} && conv.posterior isa WavePosterior{Float32}
+        @test isnothing(conv.posterior.chain) && conv.wave === fc.wave && conv.t === fc.t
+        @test conv.logincidence == Float32.(fc.logincidence) && conv.growth_rate == Float32.(fc.growth_rate)
+        @test isequal(conv.draw_peaks, [Float32.(p) for p in fc.draw_peaks])  # (NaN, -Inf) if no peak
+        @test all(ν -> ν isa Vector{Tuple{Float32, WaveParams{Float32}}}, conv.nextwaves)
+        @test length.(conv.nextwaves) == length.(fc.nextwaves)
+        @test all(isapprox.(conv.incidence_peak.time, peak.time; rtol = 1e-4, nans = true))
+        @test WaveForecast{Float64}(conv) isa WaveForecast{Float64}
+    end
+    # A past wave's forecast reaches its end, T, though its rounded durations sum to T only approximately.
+    post = PAST3_POSTS[1]
+    p32 = WavePosterior{Float32}(post)
+    fc, fc32 = predict(post, -20; rng = Xoshiro(82)), predict(p32, -20; rng = Xoshiro(82))
+    @test fc32.t == fc.t && last(fc32.t) == post.wave.T
+    @test fc32.logincidence ≈ fc.logincidence rtol = 1e-5
+    @test all(isapprox.(fc32.incidence_peak.time, fc.incidence_peak.time; rtol = 1e-4, nans = true))
+    @test predict(p32; rng = Xoshiro(83)) isa WaveForecast{Float32}          # the whole wave
+end

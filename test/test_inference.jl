@@ -209,3 +209,41 @@ end
     @test median(post[:T]) > median(CURR_PRIOR[:T]) + 10
     @test "Parameter(logincidence_last_z)" in string.(keys(post.chain))    # the last level is sampled
 end
+
+@testset "Float32 storage" begin
+    post = PAST3_POSTS[1]
+    p32 = WavePosterior{Float32}(post)
+    @test p32 isa WavePosterior{Float32}
+    @test eltype(p32.wave_params) <: WaveParams{Float32}
+    @test isnothing(p32.chain)                                      # the chain is dropped
+    @test p32.model === post.model && p32.wave === post.wave        # shared, not copied
+    @test p32.retcode === post.retcode && p32.stats == post.stats
+    @test keys(p32) == keys(post) && size(p32) == size(post)
+    for k in keys(post)
+        @test eltype(p32[k]) == Float32
+        @test p32[k] ≈ post[k] rtol = 1e-6
+    end
+    @test eltype(p32) == NamedTuple{keys(post), NTuple{length(keys(post)), Float32}}
+    @test rand(Xoshiro(1), p32) isa eltype(p32)
+    @test median(p32).T_zero ≈ median(post).T_zero rtol = 1e-6
+    # A past wave's T is the sum of its rounded durations, still constant to the stored precision.
+    @test isnan(rhat(p32).T) && isnan(ess(p32).T)
+    @test rhat(p32).T_zero ≈ rhat(post).T_zero rtol = 1e-3
+    @test occursin("—", sprint(show, MIME"text/plain"(), p32))
+    back = WavePosterior{Float64}(p32)                              # a round trip keeps the rounded draws
+    @test back isa WavePosterior{Float64} && back[:A_peak] == Float64.(p32[:A_peak])
+    @test back.wave_params == map(WaveParams{Float64}, p32.wave_params)
+    @test WaveParams{Float32}(θtrue) isa WaveParams{Float32}
+    @test inflections(WaveParams{Float32}(θtrue)).T_zero ≈ inflections(θtrue).T_zero rtol = 1e-6
+
+    # A prior learned from Float32 posteriors, alone or mixed with Float64 ones, is the Float64 prior.
+    for posts in (WavePosterior{Float32}.(PAST3_POSTS), [WavePosterior{Float32}(post); PAST3_POSTS[2:3]])
+        prior = fit(IndependentPrior(), posts)
+        @test keys(prior.marginals) == keys(PRIOR3.marginals)
+        for k in keys(PRIOR3.marginals)
+            @test typeof(prior.marginals[k]) == typeof(PRIOR3.marginals[k])
+            @test mean(prior.marginals[k]) ≈ mean(PRIOR3.marginals[k]) rtol = 1e-3
+            @test std(prior.marginals[k]) ≈ std(PRIOR3.marginals[k]) rtol = 1e-3
+        end
+    end
+end

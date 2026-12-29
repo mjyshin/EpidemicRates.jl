@@ -103,8 +103,8 @@ state-space form, as `fit(GPResidual(SqExponentialKernel(); l = 5), posteriors)`
 function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Nothing, Real} = nothing)
     isempty(posts) && throw(ArgumentError("no posteriors to fit the residual to."))
     data = map(posts) do post
-        E = reduce(hcat, [_residuals(post.wave, θ) for θ in vec(post.wave_params)])
-        (post.wave, vec(median(E; dims = 2)), median(vec(post[:ϵ])))
+        E = reduce(hcat, [_residuals(post.wave, _f64(θ)) for θ in vec(post.wave_params)])
+        (post.wave, vec(median(E; dims = 2)), Float64(median(vec(post[:ϵ]))))
     end
     l0 = something(l, r.l, 5 * median(diff(first(data)[1].t)))
     nlml(x) = -sum(data) do (w, e, ϵ)
@@ -134,8 +134,9 @@ function _residual_paths(rng, r::AbstractResidual, post, g)
     Kgo = kernelmatrix(k, g, w.t)
     F = Matrix{Float64}(undef, length(post), length(g))
     for (d, (θ, ϵ)) in enumerate(zip(vec(post.wave_params), vec(_ϵ(post))))
+        ϵ = Float64(ϵ)
         u = ϵ .* (L * randn(rng, size(L, 1)))
-        e = _residuals(w, θ) .- u[1:n] .- sd .* randn(rng, n)
+        e = _residuals(w, _f64(θ)) .- u[1:n] .- sd .* randn(rng, n)
         F[d, :] = u[(n + 1):end] .+ ϵ^2 .* (Kgo * _solve(S, e, ϵ))
     end
     return F
@@ -149,7 +150,8 @@ function _kalman_paths(rng, r::GPResidual, post, g)
     d = _error_variance(w)
     F = Matrix{Float64}(undef, length(post), length(g))
     for (k, (θ, ϵ, l)) in enumerate(zip(vec(post.wave_params), vec(_ϵ(post)), vec(_l(post))))
-        F[k, :] = _kalman_path(rng, r.kernel, s, obs, _residuals(w, θ), d, ϵ, l)[at]
+        F[k, :] = _kalman_path(rng, r.kernel, s, obs, _residuals(w, _f64(θ)), d, Float64(ϵ),
+            Float64(l))[at]
     end
     return F
 end
