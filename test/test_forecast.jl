@@ -55,11 +55,11 @@ end
 @testset "a forecast starts at its earliest horizon" begin
     θs = vec(CURR.wave_params)
     fc = predict(CURR, -7:20; logincidence_std = 0, nextwave = nothing, residual = false)
-    @test fc.anchor == 23 && fc.t == 23:50 && all(≈(LOGX30[end - 7]), fc.logincidence[:, 1])
+    @test fc.tanchor == 23 && fc.t == 23:50 && all(≈(LOGX30[end - 7]), fc.logincidence[:, 1])
     @test fc.logincidence[:, 8] ≈
           LOGX30[end - 7] .+ logincidence.(θs, 30) .- logincidence.(θs, 23)
     later = predict(CURR, 3:20; logincidence_std = 0, nextwave = nothing, residual = false)
-    @test later.anchor == 30 &&
+    @test later.tanchor == 30 &&
           all(≈(LOGX30[end]), later.logincidence[:, 1] .-
                               (logincidence.(θs, 33) .- logincidence.(θs, 30)))
     shifted = predict(
@@ -88,7 +88,7 @@ end
     w = PAST3[1]
     post = PAST3_POSTS[1]
     hind = predict(post; rng = Xoshiro(76))
-    @test hind.t == w.t && hind.anchor == first(w.t) && hind.h == w.t .- w.T &&
+    @test hind.t == w.t && hind.tanchor == first(w.t) && hind.h == w.t .- w.T &&
           all(isempty, hind.nextwaves)
     @test size(hind.incidence) == (200, length(w))
     θs = vec(post.wave_params)
@@ -115,10 +115,10 @@ end
     θs = vec(post.wave_params)
     exact(h) = predict(post, h; logincidence_std = 0, residual = false)
     late = exact(-14)                                                          # a number: from -14 to 0
-    @test late.h == -14:0 && late.t == w.T .+ (-14:0) && late.anchor == w.T - 14 &&
+    @test late.h == -14:0 && late.t == w.T .+ (-14:0) && late.tanchor == w.T - 14 &&
           all(isempty, late.nextwaves)
     @test late.growth_rate ≈ [growth_rate(θ, s) for θ in θs, s in late.t]       # nothing after the wave
-    @test exact(-14:-2).t == w.T .+ (-14:-2) && exact(-14:-2).anchor == w.T - 14
+    @test exact(-14:-2).t == w.T .+ (-14:-2) && exact(-14:-2).tanchor == w.T - 14
     @test exact(-w.T + 0.5).t == w.T .+ (-floor(w.T - 0.5):0)                  # the grid keeps the end
     @test size(predict(post, -14; rng = Xoshiro(3)).incidence) == (length(post), 15)
     whole, daily = predict(post; logincidence_std = 0, residual = false), exact(-w.T)
@@ -135,8 +135,8 @@ end
 @testset "forecast properties and summaries" begin
     fc = predict(CURR, 0:20; nextwave = nothing)
     @test propertynames(fc) ==
-          (:posterior, :wave, :h, :t, :anchor, :nextwaves, :growth_rate, :logincidence,
-        :incidence, :incidence_peak)
+          (:posterior, :wave, :h, :t, :tanchor, :nextwaves, :growth_rate, :logincidence,
+        :incidence, :incidence_peak, :trel)
     @test :draw_peaks in propertynames(fc, true) && length(fc.incidence_peak.time) == 200
     m, md = mean(fc), median(fc)
     @test keys(md) == (:growth_rate, :logincidence, :incidence) &&
@@ -203,11 +203,11 @@ end
         fc32 = predict(p32, 0:21; logincidence_mean = LOGX30, logincidence_std = 0.05, rng = Xoshiro(81))
         @test fc32 isa WaveForecast{Float32} && fc isa WaveForecast{Float64}
         @test eltype(fc32.growth_rate) == eltype(fc32.logincidence) == eltype(fc32.incidence) == Float32
-        @test fc32.h == fc.h && fc32.t == fc.t && fc32.anchor == fc.anchor
+        @test fc32.h == fc.h && fc32.t == fc.t && fc32.tanchor == fc.tanchor
         @test fc32.logincidence ≈ fc.logincidence rtol = 1e-5
         @test fc32.growth_rate ≈ fc.growth_rate rtol = 1e-4
         @test length.(fc32.nextwaves) == length.(fc.nextwaves)
-        @test all(ν -> ν isa Vector{Tuple{Float32, WaveParams{Float32}}}, fc32.nextwaves)
+        @test all(ν -> ν isa Vector{Tuple{Float64, WaveParams{Float32}}}, fc32.nextwaves)
         @test median(fc32).incidence ≈ median(fc).incidence rtol = 1e-4
         @test quantile(fc32, [0.1, 0.9]).logincidence ≈ quantile(fc, [0.1, 0.9]).logincidence rtol = 1e-4
         peak, peak32 = fc.incidence_peak, fc32.incidence_peak
@@ -218,8 +218,8 @@ end
         @test conv isa WaveForecast{Float32} && conv.posterior isa WavePosterior{Float32}
         @test isnothing(conv.posterior.chain) && conv.wave === fc.wave && conv.t === fc.t
         @test conv.logincidence == Float32.(fc.logincidence) && conv.growth_rate == Float32.(fc.growth_rate)
-        @test isequal(conv.draw_peaks, [Float32.(p) for p in fc.draw_peaks])  # (NaN, -Inf) if no peak
-        @test all(ν -> ν isa Vector{Tuple{Float32, WaveParams{Float32}}}, conv.nextwaves)
+        @test isequal(conv.draw_peaks, [(a, Float32(x)) for (a, x) in fc.draw_peaks])  # (NaN, -Inf) if no peak
+        @test all(ν -> ν isa Vector{Tuple{Float64, WaveParams{Float32}}}, conv.nextwaves)
         @test length.(conv.nextwaves) == length.(fc.nextwaves)
         @test all(isapprox.(conv.incidence_peak.time, peak.time; rtol = 1e-4, nans = true))
         @test WaveForecast{Float64}(conv) isa WaveForecast{Float64}
@@ -228,8 +228,38 @@ end
     post = PAST3_POSTS[1]
     p32 = WavePosterior{Float32}(post)
     fc, fc32 = predict(post, -20; rng = Xoshiro(82)), predict(p32, -20; rng = Xoshiro(82))
-    @test fc32.t == fc.t && last(fc32.t) == post.wave.T
+    @test fc32.t == fc.t && last(fc32.t) == post.wave.tstart + post.wave.T
     @test fc32.logincidence ≈ fc.logincidence rtol = 1e-5
     @test all(isapprox.(fc32.incidence_peak.time, fc.incidence_peak.time; rtol = 1e-4, nans = true))
     @test predict(p32; rng = Xoshiro(83)) isa WaveForecast{Float32}          # the whole wave
+end
+
+@testset "absolute time" begin
+    # A wave keeps the times it is given; the model works on the time since its start, so a wave shifted by a
+    # whole number of days fits and forecasts the same, at shifted times.
+    s = 100
+    wave = CurrentWave(R30, T30 .+ s; tstart = s, logincidence_mean = LOGX30, logincidence_std = 0.05)
+    @test wave.t == T30 .+ s && wave.tstart == s
+    @test CurrentWave(R30, T30 .+ s).tstart == s                               # starts at its first time
+    post = fit(WaveModel(; prior = DefaultPrior(; duration = 65)), wave; SMALL..., rng = Xoshiro(63))
+    @test post[:A_peak] == CURR[:A_peak] && post[:T] == CURR[:T]
+    fc, fc0 = predict(post, 0:21; rng = Xoshiro(84)), predict(CURR, 0:21; rng = Xoshiro(84))
+    @test fc.t == fc0.t .+ s && fc.tanchor == fc0.tanchor + s && first(fc.t) == last(wave.t)
+    @test fc.h == fc0.h && fc.logincidence == fc0.logincidence
+    @test wave.trel == T30 && fc.trel == fc0.t && :trel in propertynames(wave) && :τ ∉ propertynames(wave)
+    @test isequal(first.(fc.draw_peaks), first.(fc0.draw_peaks) .+ s)
+    @test all(map((ν, ν0) -> first.(ν) == first.(ν0) .+ s, fc.nextwaves, fc0.nextwaves))
+    @test isequal(fc.incidence_peak.time, fc0.incidence_peak.time .+ s)
+    # A past wave ends at tstart + T; its horizons count back from there, down to the start.
+    p = PAST3_POSTS[1]
+    w = p.wave
+    shifted = PastWave(w.growth_rate_mean, w.t .+ s; T = w.T, tstart = w.tstart + s,
+        logincidence_mean = w.logincidence_mean, logincidence_std = w.logincidence_std)
+    ps = EpidemicRates.WavePosterior(p.model, shifted, p.retcode, p.stats, p.chain, p.wave_params,
+        p.residual_params)
+    whole = predict(ps, -w.T; rng = Xoshiro(85))
+    @test first(whole.t) == s && last(whole.t) == s + w.T
+    @test whole.logincidence == predict(p, -w.T; rng = Xoshiro(85)).logincidence
+    @test predict(ps; rng = Xoshiro(86)).t == shifted.t
+    @test_throws ArgumentError PastWave([0.0, 0.0], [0, 3]; T = 2)              # beyond tstart + T
 end

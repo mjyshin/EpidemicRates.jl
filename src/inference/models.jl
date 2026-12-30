@@ -1,7 +1,7 @@
 ## Timing ##
 
 # The timing is the duration `T` and the nested fractions of `_durations`. A past wave observes `T`; a
-# current wave draws it censored at `tlast`. See test/test_statistical.jl "censoring".
+# current wave draws it censored at its last observation. See test/test_statistical.jl "censoring".
 
 # Non-centred draw of `d` restricted to (L, ∞) from u ~ U(0, 1), with the log mass of (L, ∞). The
 # censored coordinate is prior-dominated, and a centred draw pinned near a moving L diverges. A bound
@@ -35,7 +35,7 @@ end
         p_end ~ p.p_end
     end
     u_T ~ Uniform(0, 1)
-    T, lS = _censored(p.T, w.tlast, u_T)
+    T, lS = _censored(p.T, last(w.τ), u_T)
     @addlogprob! (; logprior = lS)
     return padded ? _durations(T, p_onset, p_end, p_peak, p_zero, p_trough) :
            _durations(T, p_peak, p_zero, p_trough)
@@ -99,18 +99,18 @@ end
 # rates for a white residual (`S` is nothing), or through the precomputed spectral form of a GP residual.
 function _loglik(w::AbstractWave, A_peak, A_trough, Δ, κ, ϵ, l, ::Nothing, lv = _NOLEVELS)   # `l` unused; named for Julia 1.10
     ϵ² = ϵ^2
-    return sum(eachindex(w.t)) do i
+    return sum(eachindex(w.τ)) do i
         v = ϵ² + w.growth_rate_std[i]^2
         e = w.growth_rate_mean[i] - w.growth_rate_bias[i] -
-            _growth_rate(A_peak, A_trough, Δ, κ, w.t[i], lv)
+            _growth_rate(A_peak, A_trough, Δ, κ, w.τ[i], lv)
         -(e^2 / v + log(2π * v)) / 2
     end
 end
 
 function _loglik(w::AbstractWave, A_peak, A_trough, Δ, κ, ϵ, l, S::_Spectral, lv = _NOLEVELS)   # `l` unused; named for Julia 1.10
     e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] -
-         _growth_rate(A_peak, A_trough, Δ, κ, w.t[i], lv)
-         for i in eachindex(w.t)]
+         _growth_rate(A_peak, A_trough, Δ, κ, w.τ[i], lv)
+         for i in eachindex(w.τ)]
     return _logdensity(S, e, ϵ)
 end
 
@@ -122,9 +122,9 @@ end
 
 function _loglik(w::AbstractWave, A_peak, A_trough, Δ, κ, ϵ, l, S::_Kalman, lv = _NOLEVELS)
     e = [w.growth_rate_mean[i] - w.growth_rate_bias[i] -
-         _growth_rate(A_peak, A_trough, Δ, κ, w.t[i], lv)
-         for i in eachindex(w.t)]
-    return _kalman_logdensity(S.kernel, w.t, e, S.d, ϵ, l)
+         _growth_rate(A_peak, A_trough, Δ, κ, w.τ[i], lv)
+         for i in eachindex(w.τ)]
+    return _kalman_logdensity(S.kernel, w.τ, e, S.d, ϵ, l)
 end
 
 ## Wave size ##
@@ -137,9 +137,10 @@ end
 _sized(w::CurrentWave, p) = haskey(p, :wave_size) && !isnothing(w.logincidence_mean)
 _sized(::PastWave, _) = false
 
-# log ∫₀^tlast x: the trapezoid over the observations, and the first observed level back to the start.
+# log ∫ x from the start to the last observation: the trapezoid over the observations, and the first
+# observed level back to the start.
 function _log_observed_size(w)
-    t, x = w.t, exp.(w.logincidence_mean)
+    t, x = w.τ, exp.(w.logincidence_mean)
     s = first(t) * first(x)
     for i in 2:length(t)
         s += (t[i] - t[i - 1]) * (x[i] + x[i - 1]) / 2
@@ -150,7 +151,7 @@ end
 # The log size of the wave: the observed part `logobs`, plus the model's incidence from the last observation,
 # at log level `logxlast`, to the end of the wave.
 function _log_wave_size(w, A_peak, A_trough, Δ, κ, logxlast, logobs, lv = _NOLEVELS)
-    tl = last(w.t)
+    tl = last(w.τ)
     lT = _log_cumulative(A_peak, A_trough, Δ, κ, sum(Δ), lv)
     ll = _log_cumulative(A_peak, A_trough, Δ, κ, tl, lv)
     lT > ll || return logobs

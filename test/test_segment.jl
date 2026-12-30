@@ -26,11 +26,11 @@ end
     @test length(waves) == 3
     @test waves.starts ≈ starts3 atol = 0.1
     @test [w.T for w in waves.past] ≈ duration.(waves3[1:2]) atol = 0.1
-    @test waves.current.tlast ≈ 181 - starts3[3] atol = 0.1
+    @test last(waves.current.t) - waves.current.tstart ≈ 181 - starts3[3] atol = 0.1
     @test [w.i for w in waves.past] == [11:74, 75:144] && waves.current.i == 145:181
-    @test waves.past[1].t == (11:74) .- waves.starts[1]
+    @test waves.past[1].t == 11:74 && waves.past[1].tstart == waves.starts[1]   # the input times
     @test waves.past[2].growth_rate_mean == r[75:144]
-    @test waves.past[2].start == waves.starts[2]
+    @test waves.past[2].tstart == waves.starts[2]
     @test all(w -> all(iszero, w.growth_rate_std), waves.past)
     @test segment(r, 1:181).starts == waves.starts
     @test sprint(show, MIME"text/plain"(), waves) isa String
@@ -56,7 +56,7 @@ end
     # stayed positive since: wave 3 is the current wave.
     early = segment(series(150); min_prominence = 0.1)
     @test early.starts ≈ starts3 atol = 0.1
-    @test early.current.tlast ≈ 150 - starts3[3] atol = 0.1
+    @test last(early.current.t) - early.current.tstart ≈ 150 - starts3[3] atol = 0.1
     @test last(early.past).T ≈ starts3[3] - starts3[2] atol = 0.1
     @test segment(series(150)).starts ≈ starts3 atol = 0.1     # the default keeps every start
     @test_throws DomainError segment(r; min_prominence = -1)
@@ -128,7 +128,7 @@ end
     waves = segment(r[keep], keep)
     @test waves.starts ≈ starts3 atol = 0.5          # a gap straddles the first crossing
     @test keep[waves.past[2].i] == setdiff(76:144, [120])
-    @test waves.current.tlast ≈ 181 - waves.starts[3]
+    @test last(waves.current.t) == 181 && waves.current.tstart == waves.starts[3]
     @test_throws ArgumentError segment(r[keep], reverse(keep))
     @test_throws DimensionMismatch segment(r, 1:10)
 end
@@ -137,7 +137,7 @@ end
     r = series(181)
     g = segment(r; starts = [90.0, 20.0, 500.0])
     @test g.starts == [20.0, 90.0]
-    @test g.past[1].T == 70 && g.past[1].t == 0:69
+    @test g.past[1].T == 70 && g.past[1].t == 20:89 && g.past[1].tstart == 20
     @test_throws ArgumentError segment(fill(0.01, 50))
     @test_throws ArgumentError segment([0.1])
     @test_throws DomainError segment(r; min_duration = -1)
@@ -196,11 +196,11 @@ end
     w = CurrentWave(waves.current; growth_rate_std = s[waves.current.i])
     @test w.growth_rate_std == s[145:181] &&
           w.growth_rate_mean == waves.current.growth_rate_mean &&
-          w.tlast == waves.current.tlast
+          w.t == waves.current.t && w.tstart == waves.current.tstart
     @test w.i == waves.current.i && PastWave(waves.past[1]; growth_rate_bias = 0).i == 11:74
     c = PastWave(waves.past[1]; growth_rate_bias = 0.001)
     @test all(==(0.001), c.growth_rate_bias) && c.T == waves.past[1].T &&
-          c.start == waves.past[1].start
+          c.tstart == waves.past[1].tstart
     @test_throws DimensionMismatch CurrentWave(waves.current; growth_rate_std = s)
 end
 

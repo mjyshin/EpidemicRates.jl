@@ -75,7 +75,7 @@ end
 function _spectral(r::AbstractResidual, w::AbstractWave)
     d = _error_variance(w)
     s = 1 ./ sqrt.(d)
-    K = kernelmatrix(_kernel(r), w.t)
+    K = kernelmatrix(_kernel(r), w.τ)
     E = eigen(Symmetric(s .* K .* s'))
     return _Spectral(E.vectors' .* s', max.(E.values, 0), sum(log, d))
 end
@@ -106,7 +106,7 @@ function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Not
         E = reduce(hcat, [_residuals(post.wave, _f64(θ)) for θ in vec(post.wave_params)])
         (post.wave, vec(median(E; dims = 2)), Float64(median(vec(post[:ϵ]))))
     end
-    l0 = something(l, r.l, 5 * median(diff(first(data)[1].t)))
+    l0 = something(l, r.l, 5 * median(diff(first(data)[1].τ)))
     nlml(x) = -sum(data) do (w, e, ϵ)
         _logdensity(_spectral(GPResidual(r.kernel; l = exp(only(x))), w), e, ϵ)
     end
@@ -116,7 +116,7 @@ function fit(r::GPResidual, posts::AbstractVector{<:WavePosterior}; l::Union{Not
 end
 
 function _residuals(w::AbstractWave, θ::WaveParams)
-    w.growth_rate_mean .- w.growth_rate_bias .- growth_rate.(θ, w.t)
+    w.growth_rate_mean .- w.growth_rate_bias .- growth_rate.(θ, w.τ)
 end
 
 # Draws of the residual at times `g`, conditioned for each posterior draw on its residuals and its amplitude
@@ -126,12 +126,12 @@ end
 function _residual_paths(rng, r::AbstractResidual, post, g)
     _sampled_l(r) && return _kalman_paths(rng, r, post, g)
     w = post.wave
-    n = length(w.t)
+    n = length(w.τ)
     k = _kernel(r)
     S = _spectral(r, w)
     sd = sqrt.(_error_variance(w))
-    L = _psd_factor(Symmetric(kernelmatrix(k, [w.t; g])))
-    Kgo = kernelmatrix(k, g, w.t)
+    L = _psd_factor(Symmetric(kernelmatrix(k, [w.τ; g])))
+    Kgo = kernelmatrix(k, g, w.τ)
     F = Matrix{Float64}(undef, length(post), length(g))
     for (d, (θ, ϵ)) in enumerate(zip(vec(post.wave_params), vec(_ϵ(post))))
         ϵ = Float64(ϵ)
@@ -144,8 +144,8 @@ end
 
 function _kalman_paths(rng, r::GPResidual, post, g)
     w = post.wave
-    s = sort!(unique!([w.t; g]))
-    obs = in(Set(w.t)).(s)
+    s = sort!(unique!([w.τ; g]))
+    obs = in(Set(w.τ)).(s)
     at = searchsortedfirst.(Ref(s), g)
     d = _error_variance(w)
     F = Matrix{Float64}(undef, length(post), length(g))

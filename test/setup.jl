@@ -54,7 +54,7 @@ RecipesBase.is_key_supported(::Symbol) = true
 # The series of a recipe, with nested recipes (the data, the trajectories, the default quantity of a forecast
 # or a wave) expanded as Plots would, and their labels.
 const _NESTED = Union{EpidemicRates._DataPlot, EpidemicRates._Trajectories, EpidemicRates._Axes,
-    EpidemicRates._WaveClock, WaveForecast, EpidemicRates.AbstractWave}
+    EpidemicRates._OwnTimes, WaveForecast, EpidemicRates.AbstractWave}
 function recipe(d::AbstractDict, x...)
     nested(s) = any(a -> a isa _NESTED, s.args)
     expand(s) = nested(s) ? recipe(copy(s.plotattributes), s.args...) : [s]

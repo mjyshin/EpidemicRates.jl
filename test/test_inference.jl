@@ -5,7 +5,7 @@ using DynamicPPL: logjoint, returned
     @test_throws DimensionMismatch PastWave([0.0], [0, 1]; T = 2)
     @test_throws ArgumentError PastWave([0.0, 0.0], [1, 0]; T = 2)
     @test_throws ArgumentError PastWave([0.0, 0.0], [0, 3]; T = 2)
-    @test_throws ArgumentError CurrentWave([0.0, 0.0], [0, 3]; tlast = 2)
+    @test_throws ArgumentError CurrentWave([0.0, 0.0], [0, 3]; tstart = 1)   # starts after its first time
     @test_throws DomainError CurrentWave([0.0, 0.0], [0, 1]; growth_rate_std = -1)
     @test_throws DomainError fit(WaveModel(), PAST3[1]; ndraws = 0)
     @test_throws DomainError fit(WaveModel(), PAST3[1]; nchains = 0)

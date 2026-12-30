@@ -3,17 +3,22 @@
 """
     AbstractWave
 
-Real-time growth-rate observations of one wave on the wave clock (`t = 0` at the wave start):
-[`PastWave`](@ref) or [`CurrentWave`](@ref).
+Real-time growth-rate observations of one wave at times `t`, in the units of the series it was cut from,
+from its start `tstart`: [`PastWave`](@ref) or [`CurrentWave`](@ref).
+
+The model's time is the time since the start, `w.trel = w.t .- w.tstart` (computed when accessed): the
+parameters of a wave ([`WaveParams`](@ref)), and the functions of them such as [`growth_rate`](@ref), take
+it. The waves and forecasts report absolute times, and `trel` alongside.
 """
 abstract type AbstractWave end
 
 """
-    PastWave(growth_rate_mean, t; T, growth_rate_std = 0, growth_rate_bias = 0, logincidence_mean = nothing,
-             logincidence_std = 0, wave_size = nothing, start = 0.0, i = 1:length(growth_rate_mean))
+    PastWave(growth_rate_mean, t; T, tstart = first(t), growth_rate_std = 0, growth_rate_bias = 0,
+             logincidence_mean = nothing, logincidence_std = 0, wave_size = nothing,
+             i = 1:length(growth_rate_mean))
 
 A past wave, finished by the analysis date, so its duration `T` is observed: growth rates
-`growth_rate_mean` at times `t ∈ [0, T]`. A fit conditions on `T`.
+`growth_rate_mean` at times `t` from its start `tstart` to its end `tstart + T`. A fit conditions on `T`.
 
 The growth rate is the derivative of the log incidence. Estimate both from the incidence counts with
 zeros replaced (by 0.5, say) so that their logarithm exists; the incidence is then `exp` of the log
@@ -26,15 +31,17 @@ incidence.
   plots draw it; `nothing` if not given.
 - `wave_size`: the cumulative incidence over the wave, ``\\int_0^T x(t)\\,dt`` with ``x = \\exp`` of the
   log incidence, in the units of the incidence times those of `t` (cases, for daily cases on a daily
-  clock); `nothing` if not given. It is the observable proxy for the attack rate, which would need the
+  series); `nothing` if not given. It is the observable proxy for the attack rate, which would need the
   population and the ascertainment. [`segment`](@ref) computes it from the whole series, since the
   wave's own observations stop short of `T`.
-- `start`: the absolute time of `t = 0` (a number or a `Date`), used to date forecasts.
+- `tstart`: the time the wave starts, at or before its first observation; [`segment`](@ref) puts it where
+  the growth rate crosses zero upwards, between observations.
 - `i`: the positions of the observations in the series the wave was cut from, by [`segment`](@ref), to
   slice other series aligned with it, e.g. `trend_std[w.i]`.
 """
-struct PastWave{S} <: AbstractWave
+struct PastWave <: AbstractWave
     t::Vector{Float64}
+    τ::Vector{Float64}              # the wave clock, t .- tstart, for the model
     growth_rate_mean::Vector{Float64}
     growth_rate_std::Vector{Float64}
     growth_rate_bias::Vector{Float64}
@@ -42,49 +49,46 @@ struct PastWave{S} <: AbstractWave
     logincidence_std::Vector{Float64}
     wave_size::Union{Nothing, Float64}
     T::Float64
-    start::S
+    tstart::Float64
     i::UnitRange{Int}
-    function PastWave(r, t; T::Real, growth_rate_std = 0,
+    function PastWave(r, t; T::Real, tstart::Real = first(t), growth_rate_std = 0,
             growth_rate_bias = 0, logincidence_mean = nothing,
-            logincidence_std = 0, wave_size::Union{Nothing, Real} = nothing, start = 0.0, i = 1:length(r))
+            logincidence_std = 0, wave_size::Union{Nothing, Real} = nothing, i = 1:length(r))
         c = _check_series(
-            t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
+            t, tstart, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
         T > 0 || throw(DomainError(T, "the duration T must be positive."))
-        last(c[1]) ≤ T ||
-            throw(ArgumentError("times must lie in [0, T]; last(t) = $(last(c[1])) > T = $T."))
+        last(c[2]) ≤ T || throw(ArgumentError("times must lie in [tstart, tstart + T]; \
+            last(t) - tstart = $(last(c[2])) > T = $T."))
         isnothing(wave_size) || wave_size > 0 ||
             throw(DomainError(wave_size, "the wave size must be positive."))
-        return new{typeof(start)}(c[1:6]..., wave_size, T, start, c[7])
+        return new(c[1:7]..., wave_size, T, tstart, c[8])
     end
 end
 
 """
-    CurrentWave(growth_rate_mean, t; tlast = last(t), growth_rate_std = 0, growth_rate_bias = 0,
-                logincidence_mean = nothing, logincidence_std = 0, start = 0.0,
-                i = 1:length(growth_rate_mean))
+    CurrentWave(growth_rate_mean, t; tstart = first(t), growth_rate_std = 0, growth_rate_bias = 0,
+                logincidence_mean = nothing, logincidence_std = 0, i = 1:length(growth_rate_mean))
 
-The current wave, still in progress at the analysis date `tlast`, so its duration is only known to exceed
-`tlast`; a fit censors `T` there. Use it for any wave whose end is not observed. Keywords as in
+The current wave, still in progress at its last observation, so its duration is only known to exceed
+`last(t) - tstart`; a fit censors `T` there. Use it for any wave whose end is not observed. Keywords as in
 [`PastWave`](@ref); a forecast needs `logincidence_mean`.
 """
-struct CurrentWave{S} <: AbstractWave
+struct CurrentWave <: AbstractWave
     t::Vector{Float64}
+    τ::Vector{Float64}              # the wave clock, t .- tstart, for the model
     growth_rate_mean::Vector{Float64}
     growth_rate_std::Vector{Float64}
     growth_rate_bias::Vector{Float64}
     logincidence_mean::Union{Nothing, Vector{Float64}}
     logincidence_std::Vector{Float64}
-    tlast::Float64
-    start::S
+    tstart::Float64
     i::UnitRange{Int}
     function CurrentWave(
-            r, t; tlast::Real = last(t), growth_rate_std = 0, growth_rate_bias = 0,
-            logincidence_mean = nothing, logincidence_std = 0, start = 0.0, i = 1:length(r))
+            r, t; tstart::Real = first(t), growth_rate_std = 0, growth_rate_bias = 0,
+            logincidence_mean = nothing, logincidence_std = 0, i = 1:length(r))
         c = _check_series(
-            t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
-        last(c[1]) ≤ tlast ||
-            throw(ArgumentError("tlast = $tlast precedes the last time $(last(c[1]))."))
-        return new{typeof(start)}(c[1:6]..., tlast, start, c[7])
+            t, tstart, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
+        return new(c[1:7]..., tstart, c[8])
     end
 end
 
@@ -100,33 +104,34 @@ function PastWave(w::PastWave; growth_rate_std = w.growth_rate_std,
         growth_rate_bias = w.growth_rate_bias,
         logincidence_mean = w.logincidence_mean, logincidence_std = w.logincidence_std,
         wave_size = w.wave_size)
-    return PastWave(w.growth_rate_mean, w.t; T = w.T, growth_rate_std,
-        growth_rate_bias, logincidence_mean,
-        logincidence_std, wave_size, start = w.start, i = w.i)
+    return PastWave(w.growth_rate_mean, w.t; T = w.T, tstart = w.tstart, growth_rate_std,
+        growth_rate_bias, logincidence_mean, logincidence_std, wave_size, i = w.i)
 end
 function CurrentWave(w::CurrentWave; growth_rate_std = w.growth_rate_std,
         growth_rate_bias = w.growth_rate_bias, logincidence_mean = w.logincidence_mean,
         logincidence_std = w.logincidence_std)
     return CurrentWave(
-        w.growth_rate_mean, w.t; tlast = w.tlast, growth_rate_std, growth_rate_bias,
-        logincidence_mean, logincidence_std, start = w.start, i = w.i)
+        w.growth_rate_mean, w.t; tstart = w.tstart, growth_rate_std, growth_rate_bias,
+        logincidence_mean, logincidence_std, i = w.i)
 end
 
 function _check_series(
-        t, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
+        t, tstart, r, growth_rate_std, growth_rate_bias, logincidence_mean, logincidence_std, i)
     n = length(t)
     n > 0 || throw(ArgumentError("a wave needs at least one observation."))
     length(r) == n ||
         throw(DimensionMismatch("t has $n entries and the growth rates $(length(r))."))
     issorted(t) || throw(ArgumentError("times must be sorted."))
-    first(t) ≥ 0 || throw(ArgumentError("times are on the wave clock and must be ≥ 0."))
+    first(t) ≥ tstart ||
+        throw(ArgumentError("the wave starts at tstart = $tstart, after its first time $(first(t))."))
     length(i) == n || throw(DimensionMismatch("i has $(length(i)) entries; expected $n."))
     growth_rate_std = _nonnegative(_fill(growth_rate_std, n, :growth_rate_std), :growth_rate_std)
     growth_rate_bias = _fill(growth_rate_bias, n, :growth_rate_bias)
     logincidence_mean = isnothing(logincidence_mean) ? nothing :
                         _fill(logincidence_mean, n, :logincidence_mean)
     logincidence_std = _nonnegative(_fill(logincidence_std, n, :logincidence_std), :logincidence_std)
-    return collect(Float64, t),
+    t = collect(Float64, t)
+    return t, t .- Float64(tstart),
     collect(Float64, r), growth_rate_std, growth_rate_bias, logincidence_mean,
     logincidence_std, UnitRange{Int}(i)
 end
@@ -146,10 +151,19 @@ end
 Base.length(w::AbstractWave) = length(w.t)
 Base.broadcastable(w::AbstractWave) = Ref(w)
 
+# The time since the start, `trel`, is a copy of the internal `τ`, which the model reads.
+function Base.getproperty(w::AbstractWave, name::Symbol)
+    name === :trel && return copy(getfield(w, :τ))
+    return getfield(w, name)
+end
+function Base.propertynames(w::AbstractWave, private::Bool = false)
+    names = (filter(!=(:τ), fieldnames(typeof(w)))..., :trel)
+    return private ? (names..., :τ) : names
+end
+
 function Base.show(io::IO, w::PastWave)
-    print(io, "PastWave(", length(w), " rates, T = ", w.T, ", start = ", w.start, ")")
+    print(io, "PastWave(", length(w), " rates, tstart = ", w.tstart, ", T = ", w.T, ")")
 end
 function Base.show(io::IO, w::CurrentWave)
-    print(io, "CurrentWave(", length(w), " rates, tlast = ",
-        w.tlast, ", start = ", w.start, ")")
+    print(io, "CurrentWave(", length(w), " rates, tstart = ", w.tstart, ", last at ", last(w.t), ")")
 end

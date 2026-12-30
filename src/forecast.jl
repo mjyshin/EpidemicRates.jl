@@ -4,41 +4,43 @@
     WaveForecast{T}
 
 The result of [`predict`](@ref): draws of a wave (and, for a forecast, the waves after it) at horizons `h`
-from the wave's end (its last observation, or `T` for a past wave), which are the times `t` on the wave
-clock, starting from the `anchor`. `mean`, `median` and `quantile` summarise its trajectories over the
-draws at each time.
+from the wave's end (its last observation, or `tstart + T` for a past wave), which are the times `t`,
+starting from `tanchor`. Times are absolute, in the units of the wave's `t`. `mean`, `median` and
+`quantile` summarise its trajectories over the draws at each time.
 
 Public fields and properties:
 
 - `growth_rate`, `logincidence`, `incidence`: the trajectories, draws × times (`incidence` is computed from
   `logincidence` when accessed);
-- `incidence_peak`: draws of the `time` (on the wave clock) and `value` of the incidence peak of the wave.
+- `incidence_peak`: draws of the `time` and `value` of the incidence peak of the wave.
   A draw peaks at the highest point of its trajectory after the start (at its growth rate's zero crossing,
   without the residual); otherwise, or if the highest observed log incidence of the wave is higher, the
   peak is the observed one (`NaN` if the wave has no log incidence);
 - `posterior`, the [`WavePosterior`](@ref) predicted from; `wave`, its wave with the log incidence the
-  prediction started from; `h` and `t`; `anchor`, the time on the wave clock where it starts; `nextwaves`,
-  the waves drawn after the current one for each draw, as `(start, θ)` on the wave clock.
+  prediction started from; `h` and `t`; `trel`, the times since the wave's start, `t .- wave.tstart`, the
+  model's time (computed when accessed); `tanchor`, the time where it starts; `nextwaves`, the waves
+  drawn after the current one for each draw, as `(tstart, θ)`.
 
 `T` is the floating-point type of the trajectories and next waves, that of the posterior's draws: a
 [`WavePosterior{Float32}`](@ref WavePosterior) gives a `WaveForecast{Float32}`, computed in `Float64`
-and stored in `Float32`. The times `h`, `t` and `anchor` are `Float64`.
+and stored in `Float32`. The times (`h`, `t`, `tanchor`, the starts of `nextwaves` and the times of
+the peaks) are `Float64`.
 """
 struct WaveForecast{T <: AbstractFloat, P <: WavePosterior, W <: AbstractWave}
     posterior::P
     wave::W
     h::Vector{Float64}
     t::Vector{Float64}
-    anchor::Float64
-    nextwaves::Vector{Vector{Tuple{T, WaveParams{T}}}}
+    tanchor::Float64
+    nextwaves::Vector{Vector{Tuple{Float64, WaveParams{T}}}}
     growth_rate::Matrix{T}
     logincidence::Matrix{T}
-    draw_peaks::Vector{Tuple{T, T}}   # each draw's own peak (time, log incidence)
+    draw_peaks::Vector{Tuple{Float64, T}}   # each draw's own peak (time, log incidence)
 end
 
-function WaveForecast(post::WavePosterior{T}, w::AbstractWave, h, t, anchor, nextwaves, growth_rate,
+function WaveForecast(post::WavePosterior{T}, w::AbstractWave, h, t, tanchor, nextwaves, growth_rate,
         logincidence, draw_peaks) where {T}
-    return WaveForecast{T, typeof(post), typeof(w)}(post, w, h, t, anchor, nextwaves, growth_rate,
+    return WaveForecast{T, typeof(post), typeof(w)}(post, w, h, t, tanchor, nextwaves, growth_rate,
         logincidence, draw_peaks)
 end
 
@@ -55,20 +57,21 @@ fc32 = WaveForecast{Float32}(predict(post, 0:28))
 ```
 """
 function WaveForecast{T}(fc::WaveForecast) where {T <: AbstractFloat}
-    return WaveForecast(WavePosterior{T}(fc.posterior), fc.wave, fc.h, fc.t, fc.anchor,
+    return WaveForecast(WavePosterior{T}(fc.posterior), fc.wave, fc.h, fc.t, fc.tanchor,
         [_stored(T, ν) for ν in fc.nextwaves],
-        Matrix{T}(fc.growth_rate), Matrix{T}(fc.logincidence), map(p -> map(T, p), fc.draw_peaks))
+        Matrix{T}(fc.growth_rate), Matrix{T}(fc.logincidence), [(a, T(x)) for (a, x) in fc.draw_peaks])
 end
 
 function Base.getproperty(fc::WaveForecast, name::Symbol)
     name === :incidence && return exp.(getfield(fc, :logincidence))
     name === :incidence_peak && return _incidence_peak(fc)
+    name === :trel && return getfield(fc, :t) .- getfield(fc, :wave).tstart
     return getfield(fc, name)
 end
 
 function Base.propertynames(::WaveForecast, private::Bool = false)
     (Base.front(fieldnames(WaveForecast))..., :incidence,
-        :incidence_peak, (private ? (:draw_peaks,) : ())...)
+        :incidence_peak, :trel, (private ? (:draw_peaks,) : ())...)
 end
 
 """
@@ -173,9 +176,11 @@ end
 function _predict_horizons(post, w, h; nextwave, residual, rng)
     isempty(h) && throw(ArgumentError("give at least one horizon."))
     h = collect(Float64, h)
-    t = _tend(w) .+ h
-    all(≥(0), t) || throw(DomainError(h, "horizons must not reach before the wave start."))
-    return _forecast(post, t, _tend(w) + min(minimum(h), 0.0), w; h, nextwave, residual, rng)
+    τ = _tend(w) .+ h
+    all(≥(0), τ) || throw(DomainError(h, "horizons must not reach before the wave start."))
+    h0 = min(minimum(h), 0.0)
+    return _forecast(post, τ, _tend(w) + h0, w; t = _tend_abs(w) .+ h, tanchor = _tend_abs(w) + h0, h,
+        nextwave, residual, rng)
 end
 
 function StatsAPI.predict(
@@ -183,7 +188,8 @@ function StatsAPI.predict(
         logincidence_std = post.wave.logincidence_std, residual::Bool = true,
         rng::AbstractRNG = Random.default_rng())
     w = _with_logincidence(post.wave, logincidence_mean, logincidence_std)
-    return _forecast(post, w.t, first(w.t), w; nextwave = nothing, residual, rng)
+    return _forecast(post, w.τ, first(w.τ), w; t = w.t, tanchor = first(w.t), nextwave = nothing,
+        residual, rng)
 end
 
 # The wave with the log incidence to start from: the current wave's aligned to its end, a past wave's its own.
@@ -207,50 +213,54 @@ function _with_logincidence_aligned(w::PastWave, x, s)
     return PastWave(w; logincidence_mean = x, logincidence_std = s)
 end
 
+# The wave's end, on the wave clock and in absolute time.
 _tend(w::PastWave) = w.T
-_tend(w::CurrentWave) = w.tlast
+_tend(w::CurrentWave) = last(w.τ)
+_tend_abs(w::PastWave) = w.tstart + w.T
+_tend_abs(w::CurrentWave) = last(w.t)
 
 # The last `n` entries of a vector longer than the wave, aligned to the analysis date.
 _clip_end(x, _) = x
 _clip_end(x::AbstractVector, n) = length(x) > n ? x[(end - n + 1):end] : x
 
-# Draws at the times `t` from the log incidence of the wave `w` at `ta`, or from zero if it has none (as the
-# plots of the growth rate do, which do not depend on it).
-function _forecast(post, t, ta, w = post.wave; h = t .- _tend(w), nextwave, residual,
-        rng = Random.default_rng())
+# Draws at the times `τ` on the wave clock from the log incidence of the wave `w` at `ta`, or from zero if it
+# has none (as the plots of the growth rate do, which do not depend on it). Stored at the absolute times `t`.
+function _forecast(post, τ, ta, w = post.wave; t = w.tstart .+ τ, tanchor = w.tstart + ta,
+        h = τ .- _tend(w), nextwave, residual, rng = Random.default_rng())
     x = something(w.logincidence_mean, 0.0)
     s = isnothing(w.logincidence_mean) ? 0.0 : w.logincidence_std
     μ, σ = _at(x, w, ta), _at(s, w, ta)
     next = _nextwave(nextwave, post)
-    g = residual ? _grid(post.model.residual, post, ta, t) : nothing
+    g = residual ? _grid(post.model.residual, post, ta, τ) : nothing
     F = residual ? _residual_paths(rng, post.model.residual, post, g) : nothing
     # Each draw is computed in Float64 and stored as the posterior's type T.
     T = _floattype(post)
     D = length(post)
-    rate = Matrix{T}(undef, D, length(t))
+    rate = Matrix{T}(undef, D, length(τ))
     logx = similar(rate)
-    peaks = Vector{Tuple{T, T}}(undef, D)
-    nextwaves = Vector{Vector{Tuple{T, WaveParams{T}}}}(undef, D)
+    peaks = Vector{Tuple{Float64, T}}(undef, D)
+    nextwaves = Vector{Vector{Tuple{Float64, WaveParams{T}}}}(undef, D)
     for (d, θ) in enumerate(vec(post.wave_params))
         θ = _f64(θ)
         offset = μ + σ * randn(rng) - logincidence(θ, ta)
-        ν = _following(rng, next, duration(θ), maximum(t))
-        nextwaves[d] = _stored(T, ν)
+        ν = _following(rng, next, duration(θ), maximum(τ))
+        nextwaves[d] = _stored(T, ν, w.tstart)
         if isnothing(F)
-            rate[d, :] = _mean_rate.(Ref(θ), Ref(ν), t)
-            logx[d, :] = offset .+ _mean_logincidence.(Ref(θ), Ref(ν), t)
+            rate[d, :] = _mean_rate.(Ref(θ), Ref(ν), τ)
+            logx[d, :] = offset .+ _mean_logincidence.(Ref(θ), Ref(ν), τ)
             tz = inflections(θ).T_zero
-            peaks[d] = tz > ta ? (tz, offset + logincidence(θ, tz)) : (NaN, -Inf)
+            peaks[d] = tz > ta ? (w.tstart + tz, offset + logincidence(θ, tz)) : (NaN, -Inf)
         else
             f = view(F, d, :)
             r = _mean_rate.(Ref(θ), Ref(ν), g) .+ f
             lx = offset .+ _mean_logincidence.(Ref(θ), Ref(ν), g) .+ _cumtrapz(g, f)
-            j = searchsortedfirst.(Ref(g), t)
+            j = searchsortedfirst.(Ref(g), τ)
             rate[d, :], logx[d, :] = r[j], lx[j]
-            peaks[d] = _trajectory_peak(θ, g, r, lx)
+            tp, lp = _trajectory_peak(θ, g, r, lx)
+            peaks[d] = (w.tstart + tp, lp)
         end
     end
-    return WaveForecast(post, w, h, t, ta, nextwaves, rate, logx, peaks)
+    return WaveForecast(post, w, h, t, tanchor, nextwaves, rate, logx, peaks)
 end
 
 function _mean_rate(θ, ν, s)
@@ -262,7 +272,7 @@ end
 
 # The times at which the residual is drawn: the forecast times, and a grid from the start fine enough to
 # integrate it, the step of the observations for white noise and finer for a short lengthscale.
-_step(w) = length(w.t) > 1 ? median(diff(w.t)) : 1.0
+_step(w) = length(w.τ) > 1 ? median(diff(w.τ)) : 1.0
 _grid(::WhiteResidual, post, ta, t) = _gridded(_step(post.wave), ta, t)
 function _grid(::GPResidual, post, ta, t)
     _gridded(min(_step(post.wave), Float64(quantile(vec(_l(post)), 0.05)) / 4), ta, t)
@@ -296,16 +306,17 @@ end
 # The value at the start `ta` of a series at the wave's times, interpolated linearly; a number is the value.
 _at(x::Real, _, _) = Float64(x)
 function _at(x::AbstractVector, w, ta)
-    first(w.t) ≤ ta ||
-        throw(DomainError(ta, "the forecast starts at $ta, before the first observation \
-        $(first(w.t)) of the log incidence."))
-    i = clamp(searchsortedlast(w.t, ta), 1, max(1, length(w.t) - 1))
-    i == length(w.t) && return x[i]
-    return x[i] + (x[i + 1] - x[i]) * (ta - w.t[i]) / (w.t[i + 1] - w.t[i])
+    τ = w.τ
+    first(τ) ≤ ta ||
+        throw(DomainError(w.tstart + ta, "the forecast starts at $(w.tstart + ta), before the first \
+        observation $(first(w.t)) of the log incidence."))
+    i = clamp(searchsortedlast(τ, ta), 1, max(1, length(τ) - 1))
+    i == length(τ) && return x[i]
+    return x[i] + (x[i + 1] - x[i]) * (ta - τ[i]) / (τ[i + 1] - τ[i])
 end
 
-# The highest observed log incidence of the wave, or `nothing` without one.
-function _observed_peak(w)
+# The highest observed log incidence of the wave (not necessarily a peak), or `nothing` without one.
+function _observed_max(w)
     x = w.logincidence_mean
     isnothing(x) && return nothing
     k = argmax(x)
@@ -319,9 +330,10 @@ _nextwave(p::AbstractWavePrior, post) = (post.model, marginals(p, post.model, po
 
 _following(_, ::Nothing, _, _) = Tuple{Float64, WaveParams{Float64}}[]
 
-# The next waves of a draw as stored in a forecast of type T.
-_stored(::Type{T}, ν::Vector{Tuple{T, WaveParams{T}}}) where {T} = ν
-_stored(::Type{T}, ν) where {T} = Tuple{T, WaveParams{T}}[(T(a), WaveParams{T}(η)) for (a, η) in ν]
+# The next waves of a draw as stored in a forecast of type T, their starts shifted by `t0` to absolute time.
+function _stored(::Type{T}, ν, t0 = 0.0) where {T}
+    return Tuple{Float64, WaveParams{T}}[(t0 + a, WaveParams{T}(η)) for (a, η) in ν]
+end
 function _following(rng, next, start, tmax)
     waves = Tuple{Float64, WaveParams{Float64}}[]
     while start ≤ tmax
@@ -355,7 +367,7 @@ _draw_shape(rng, ::SmoothShape, padded, p) = padded ? Slopes(1.0, rand(rng, p.s_
 _draw_shape(rng, s::ContinuousShape, _, p) = s.shared ? rand(rng, p.κ) : map(k -> rand(rng, p[k]), _KAPPAS)
 
 function _incidence_peak(fc)
-    obs = _observed_peak(fc.wave)
+    obs = _observed_max(fc.wave)
     n = length(fc.draw_peaks)
     time, value = fill(NaN, n), fill(NaN, n)
     for (d, (tz, lz)) in enumerate(fc.draw_peaks)
@@ -378,5 +390,5 @@ function Base.show(io::IO, ::MIME"text/plain", fc::WaveForecast)
             maximum(length, fc.nextwaves))
     println(io)
     println(io, "  trajectories (draws × times): growth_rate, logincidence, incidence; also incidence_peak")
-    print(io, "  fields: posterior, wave, h, t, anchor, nextwaves")
+    print(io, "  fields: posterior, wave, h, t, tanchor, nextwaves")
 end

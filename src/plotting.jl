@@ -258,7 +258,7 @@ end
 
 # The times at which to draw the estimate: a fine grid, or the observations for white noise.
 function _estimate_times(r, w, tend, npoints, residual)
-    residual && r isa WhiteResidual ? w.t[w.t .≤ tend] :
+    residual && r isa WhiteResidual ? w.τ[w.τ .≤ tend] :
     collect(range(0, tend; length = npoints))
 end
 
@@ -283,20 +283,20 @@ end
     data_label, names = _labels!(plotattributes,
         w isa CurrentWave ? ["Estimate", "Forecast"] : ["Estimate"], !isnothing(lv) ||
             k > 0)
-    xguide --> "Time since wave start"
+    xguide --> "Time"
     yguide --> "Growth rate"
     legend --> :topright
     dl = _data_levels(data, lv)
     dp = _wave_data(w.t, w, :growth_rate, dl, data_label, o)
-    tend = w isa PastWave ? w.T : w.tlast
+    tend = _tend(w)
     tg = _estimate_times(post.model.residual, w, tend, npoints, residual)
     R = _rates(post, tg, residual)
     fc = nothing
     if w isa CurrentWave
         h = _forecast_horizons(
-            post.model.residual, w, max(0, median(vec(post[:T])) - w.tlast), npoints,
+            post.model.residual, w, max(0, median(vec(post[:T])) - tend), npoints,
             residual)
-        fc = _forecast(post, w.tlast .+ h, w.tlast; nextwave, residual)
+        fc = _forecast(post, tend .+ h, tend; nextwave, residual)
     end
     # Before the series, which take the attributes as they are when made.
     yl = _band_ylims(isnothing(fc) ? [R] : [R, fc.growth_rate], lv, k, dp)
@@ -312,7 +312,7 @@ end
         end
     end
     @series begin
-        _Trajectories(tg, R, c, names[1], lv, k, false, o)
+        _Trajectories(w.tstart .+ tg, R, c, names[1], lv, k, false, o)
     end
     if !isnothing(fc)
         @series begin
@@ -339,13 +339,13 @@ function _wave_data(x, w, target, levels, label, opacity)
     return _DataPlot(x, μ, σ, target === :incidence ? exp : identity, levels, label, opacity)
 end
 
-# The times on the wave clock, `t` of a forecast or a wave, for the plots given no times of the user's.
-struct _WaveClock{V}
+# The times `t` of a forecast or a wave itself, for the plots given no times of the user's: the data are
+# drawn only at these.
+struct _OwnTimes{V}
     t::V
 end
-_times(x::_WaveClock) = x.t
+_times(x::_OwnTimes) = x.t
 _times(x) = x
-_xguide(::_WaveClock) = "Time since wave start"
 _xguide(_) = "Time"
 
 function _check_times(x, n, what)
@@ -353,20 +353,20 @@ function _check_times(x, n, what)
         throw(DimensionMismatch("$(length(x)) times for $n $what; give one time for each."))
 end
 
-# `plot(fc)` draws the incidence and `plot(fc, :growth_rate)` or `plot(fc, :logincidence)` the others, on the
-# wave clock. Split at the last observation: an Estimate where a forecast that starts earlier overlaps the
+# `plot(fc)` draws the incidence and `plot(fc, :growth_rate)` or `plot(fc, :logincidence)` the others, at
+# its own times. Split at the last observation: an Estimate where a forecast that starts earlier overlaps the
 # data, and the Forecast after it, sharing the point at the split. Behind them, the data: the wave's growth
 # rates or its log incidence. `plot(t, fc)` draws the same at the user's times `t`, one for each of `fc.t`
 # (dates, say), without the data, whose times are the wave's: add them with `plot!(tw, fc.wave, target)`.
 # With samples, the y-axis spans the cast's bands alone: give `ylims` to fit data added after.
 @recipe f(fc::WaveForecast) = (fc, :incidence)
-@recipe f(fc::WaveForecast, target::Symbol) = (_WaveClock(fc.t), fc, target)
+@recipe f(fc::WaveForecast, target::Symbol) = (_OwnTimes(fc.t), fc, target)
 @recipe f(x::AbstractVector, fc::WaveForecast) = (x, fc, :incidence)
 
-@recipe function f(x::Union{AbstractVector, _WaveClock}, fc::WaveForecast, target::Symbol;
+@recipe function f(x::Union{AbstractVector, _OwnTimes}, fc::WaveForecast, target::Symbol;
         intervals = _INTERVALS, samples = false, data = nothing)
     _check_target(target, "forecast")
-    clock = x isa _WaveClock
+    clock = x isa _OwnTimes
     if !clock
         _check_times(x, length(fc.t), "forecast times")
         something(data, false) === false ||
@@ -380,7 +380,7 @@ end
     k = _nsamples(samples, size(X, 1))
     c = _take_color!(plotattributes)
     o = _take_opacity!(plotattributes)
-    j = findlast(≤(_tend(fc.wave)), fc.t)
+    j = findlast(≤(_tend_abs(fc.wave)), fc.t)
     n = length(fc.t)
     segments = isnothing(j) || j == 1 ? [(1:n, "Forecast", true)] :
                [(1:j, "Estimate", false), (j:n, "Forecast", true)]
@@ -415,19 +415,19 @@ end
 end
 
 # `plot(w)` draws a wave's growth rates and `plot(w, :logincidence)` or `plot(w, :incidence)` its log
-# incidence or incidence on the wave clock, with the quantities and guides of `plot(fc, target)`, as the data
+# incidence or incidence at its own times, with the quantities and guides of `plot(fc, target)`, as the data
 # of `plot(fc)`: dots over central intervals of their error at the levels of `intervals` (from
 # `growth_rate_std` or `logincidence_std`; none where it is zero), in black or the `color` (or
 # `markercolor`) given, and labelled "Data" or the `label` given. `plot(t, w)` draws them at the user's times
 # `t`, one for each observation.
 @recipe f(w::AbstractWave) = (w, :growth_rate)
-@recipe f(w::AbstractWave, target::Symbol) = (_WaveClock(w.t), w, target)
+@recipe f(w::AbstractWave, target::Symbol) = (_OwnTimes(w.t), w, target)
 @recipe f(x::AbstractVector, w::AbstractWave) = (x, w, :growth_rate)
 
-@recipe function f(x::Union{AbstractVector, _WaveClock}, w::AbstractWave, target::Symbol;
+@recipe function f(x::Union{AbstractVector, _OwnTimes}, w::AbstractWave, target::Symbol;
         intervals = _INTERVALS)
     _check_target(target, "wave")
-    x isa _WaveClock || _check_times(x, length(w), "observations")
+    x isa _OwnTimes || _check_times(x, length(w), "observations")
     target === :growth_rate || !isnothing(w.logincidence_mean) ||
         throw(ArgumentError("the wave has no log incidence to plot as :$target; give logincidence_mean."))
     o = _take_opacity!(plotattributes)

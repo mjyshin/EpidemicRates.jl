@@ -98,7 +98,7 @@ end
     ylims(series) = unique(get(s.plotattributes, :ylims, nothing) for s in series)
     @test ylims(recipe(fc)) == ylims(recipe(fc; intervals = false, samples = 4)) == [nothing]
     lo, hi = only(ylims(recipe(fc; samples = 10)))
-    X = fc.incidence[:, fc.t .≥ fc.wave.tlast]
+    X = fc.incidence[:, fc.t .≥ last(fc.wave.t)]
     @test lo ≤ minimum(quantile(c, 0.05) for c in eachcol(X)) &&
           hi ≥ maximum(quantile(c, 0.95) for c in eachcol(X))
     @test hi < maximum(X)                                  # the extreme draws lie outside
@@ -255,7 +255,7 @@ end
     @test dots.args == (w.t, w.growth_rate_mean)
     @test dots.plotattributes[:seriestype] == :scatter && dots.plotattributes[:seriescolor] == :black
     @test dots.plotattributes[:yguide] == "Growth rate" &&
-          dots.plotattributes[:xguide] == "Time since wave start"
+          dots.plotattributes[:xguide] == "Time"
     @test series[1].plotattributes[:fillrange] ≈ w.growth_rate_mean .+ z90 * 0.002   # widest first
     @test series[2].plotattributes[:fillrange] ≈ w.growth_rate_mean .+ z50 * 0.002
     @test all(i -> series[i].plotattributes[:fillalpha] == 1 / 6, (1, 2))   # as the forecast's data's bands
@@ -312,7 +312,7 @@ end
     hours = DateTime(2020, 4, 1) .+ Dates.Hour.(0:(length(fc.t) - 1))
     @test all(s -> eltype(s.args[1]) == DateTime, recipe(hours, fc))
     numbers = 100 .+ fc.t                                              # or any numbers
-    @test recipe(numbers, fc)[end - 1].args[1] == numbers[findlast(≤(fc.wave.tlast), fc.t):end]   # its median
+    @test recipe(numbers, fc)[end - 1].args[1] == numbers[findlast(≤(last(fc.wave.t)), fc.t):end]   # its median
 end
 
 @testset "Float32 storage" begin

@@ -6,9 +6,7 @@ const θsmooth = WaveParams(; A_peak = 0.045, A_trough = 0.043, A_onset = 0.006,
     ramp = 1)
 
 # A wave whose rates carry no information, so the posterior is the (censored) prior.
-function flat(::Type{CurrentWave}; tlast)
-    CurrentWave([0.0, 0.01], [0.0, 1.0]; tlast, growth_rate_std = 1e3)
-end
+flat(::Type{CurrentWave}; tlast) = CurrentWave([0.0, 0.01], [0.0, tlast]; growth_rate_std = 1e3)
 flat(::Type{PastWave}; T) = PastWave([0.0, 0.01], [0.0, 1.0]; T, growth_rate_std = 1e3)
 
 function prior_only(marg, wave; rng = Xoshiro(1))
@@ -18,7 +16,7 @@ function prior_only(marg, wave; rng = Xoshiro(1))
         ndraws = 2000, nchains = 4, rng)
 end
 
-@testset "censoring: a current wave conditions on T > tlast" begin
+@testset "censoring: a current wave conditions on T beyond its last observation" begin
     rng = Xoshiro(2)
     N = 2_000_000
     tlast = 70.0

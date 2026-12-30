@@ -95,7 +95,7 @@ end
 
         # A draw's own peak is the highest point of its trajectory within its wave.
         pk = fc.incidence_peak
-        observed = EpidemicRates._observed_peak(fc.wave).time
+        observed = EpidemicRates._observed_max(fc.wave).time
         inside = .!isnan.(pk.time) .& (pk.time .< last(fc.t)) .& (pk.time .!= observed)
         highest(d) = (
             span = fc.t .≤ duration(θs[d]); fc.t[span][argmax(fc.logincidence[d, span])])

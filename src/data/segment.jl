@@ -7,15 +7,15 @@ The waves of one series, from [`segment`](@ref):
 
 - `past::Vector{PastWave}`: the finished waves, oldest first;
 - `current::CurrentWave`: the wave in progress at the end of the series;
-- `starts`: the start time of every wave, in the units of the input times.
+- `starts`: the start time of every wave, in the units of the input times, each wave's `tstart`.
 
-The waves are on the wave clock, `t = 0` at the start. Each wave's `i` holds the positions of its
+The waves keep the input times: `w.t == t[w.i]`. Each wave's `i` holds the positions of its
 observations in the input series, to slice other series aligned with it. Each wave's data come from the
 keywords of `segment`; replace them afterwards with, e.g., `CurrentWave(waves.current; growth_rate_std)`.
 """
-struct Waves{P <: PastWave, C <: CurrentWave}
-    past::Vector{P}
-    current::C
+struct Waves
+    past::Vector{PastWave}
+    current::CurrentWave
     starts::Vector{Float64}
 end
 
@@ -94,16 +94,16 @@ function segment(r::AbstractVector{<:Real},
            diff(_interpolate(t, _cumtrapz(t, exp.(x)), s))
     indices = [(first_index[k]):(k < length(s) ? first_index[k + 1] - 1 : n)
                for k in eachindex(s)]
-    past = PastWave{Float64}[]                     # typed, for a series with one start and no past wave
+    past = PastWave[]
     for k in 1:(length(s) - 1)
         i = indices[k]
-        push!(past, PastWave(r[i], t[i] .- s[k]; T = s[k + 1] - s[k], growth_rate_std = σ[i],
-            logincidence_mean = slice(x, i), logincidence_std = s_x[i], wave_size = size[k], start = s[k], i))
+        push!(past, PastWave(r[i], t[i]; T = s[k + 1] - s[k], tstart = s[k], growth_rate_std = σ[i],
+            logincidence_mean = slice(x, i), logincidence_std = s_x[i], wave_size = size[k], i))
     end
     i = last(indices)
     current = CurrentWave(
-        r[i], t[i] .- last(s); tlast = last(t) - last(s), growth_rate_std = σ[i],
-        logincidence_mean = slice(x, i), logincidence_std = s_x[i], start = last(s), i)
+        r[i], t[i]; tstart = last(s), growth_rate_std = σ[i],
+        logincidence_mean = slice(x, i), logincidence_std = s_x[i], i)
     return Waves(past, current, s)
 end
 
