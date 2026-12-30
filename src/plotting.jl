@@ -171,9 +171,9 @@ end
 # Forecast dotted, its bands, samples and median lighter (the samples stay solid, since dots at their width are
 # noise). A legend entry takes its series' opacity, so a lighter median, or samples alone, put their label on
 # an empty series of full opacity.
-struct _Trajectories{X, C, N}
+struct _Trajectories{X, M <: AbstractMatrix{<:Real}, C, N}
     t::X
-    X::Matrix{Float64}
+    X::M                # Float32 from a Float32 forecast
     color::C
     name::N
     levels::Union{Nothing, Vector{Float64}}

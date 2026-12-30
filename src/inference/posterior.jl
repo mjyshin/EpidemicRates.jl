@@ -1,7 +1,7 @@
 ## Posterior ##
 
 """
-    WavePosterior
+    WavePosterior{T}
 
 The result of `fit(model::WaveModel, wave)`. Index it by name for the draws of a quantity, a matrix of
 `ndraws × nchains` as for a Turing chain: `post[:T_zero]`, `post[:κ1]`, `post[:ϵ]`; `vec` pools the
@@ -24,8 +24,11 @@ Public fields, as in a SciML solution:
   [`GPResidual`](@ref)) aligned with `wave_params`.
 
 Convergence diagnostics by quantity are `rhat(post)` and `ess(post)`.
+
+`T` is the floating-point type of the stored draws: `Float64` from `fit`. `WavePosterior{Float32}(post)`
+stores them in `Float32`, half the memory, and drops the chain: see `WavePosterior{T}(post)`.
 """
-struct WavePosterior{M, W <: AbstractWave, C, R <: NamedTuple, Θ <: WaveParams{Float64}}
+struct WavePosterior{T <: AbstractFloat, M, W <: AbstractWave, C, R <: NamedTuple, Θ <: WaveParams{T}}
     model::M
     wave::W
     retcode::Symbol
@@ -34,6 +37,37 @@ struct WavePosterior{M, W <: AbstractWave, C, R <: NamedTuple, Θ <: WaveParams{
     wave_params::Matrix{Θ}
     residual_params::Matrix{R}
 end
+
+function WavePosterior(model, wave::AbstractWave, retcode::Symbol, stats, chain,
+        wave_params::Matrix{Θ}, residual_params::Matrix{R}) where {T, Θ <: WaveParams{T}, R <: NamedTuple}
+    return WavePosterior{T, typeof(model), typeof(wave), typeof(chain), R, Θ}(
+        model, wave, retcode, stats, chain, wave_params, residual_params)
+end
+
+"""
+    WavePosterior{T}(post::WavePosterior)
+
+Copy `post` with its draws (`wave_params` and `residual_params`) stored as `T`, typically `Float32` to
+halve their memory, and without the chain (`chain = nothing`), the largest part of a posterior: nothing
+needs it after `fit`, whose `retcode` and `stats` are kept, and the draws it holds are those of
+`wave_params`. The model and the wave are shared with `post`, not copied.
+
+Everything works on the copy as on `post`: indexing, summaries, `rhat` and `ess`, `plot`, the prior
+`fit(IndependentPrior(), posteriors)`, and [`predict`](@ref), which computes in `Float64` and stores its
+forecast as `T`. Rounding to `Float32` changes a draw by about one part in ``10^7``, far below the Monte
+Carlo error of the draws.
+
+```julia
+past = WavePosterior{Float32}.(fit.(model, waves.past))
+```
+"""
+function WavePosterior{T}(post::WavePosterior) where {T <: AbstractFloat}
+    return WavePosterior(post.model, post.wave, post.retcode, post.stats, nothing,
+        map(WaveParams{T}, post.wave_params), map(p -> map(T, p), post.residual_params))
+end
+
+# The floating-point type of the stored draws.
+_floattype(::WavePosterior{T}) where {T} = T
 
 # The amplitude and lengthscale of each draw (the lengthscale `nothing` for a white residual).
 _ϵ(post) = map(p -> p.ϵ, post.residual_params)
@@ -113,8 +147,8 @@ function Random.rand(rng::AbstractRNG, sp::Random.SamplerTrivial{<:WavePosterior
     post = sp[]
     return _draw_at(post, rand(rng, eachindex(post.wave_params)))
 end
-function Base.eltype(::Type{<:WavePosterior{M}}) where {M}
-    NamedTuple{_quantities(M), NTuple{length(_quantities(M)), Float64}}
+function Base.eltype(::Type{<:WavePosterior{T, M}}) where {T, M}
+    NamedTuple{_quantities(M), NTuple{length(_quantities(M)), T}}
 end
 
 """
@@ -135,8 +169,12 @@ function _diagnose(f, post; kwargs...)
     end)
 end
 
-# Constant up to rounding: the duration T of a past wave is a sum of sampled durations.
-_isconstant(x) = ((lo, hi) = extrema(x); hi - lo ≤ 1e-10 * max(1, abs(hi)))
+# Constant up to rounding: the duration T of a past wave is a sum of sampled durations, each rounded to
+# the stored type on its own in a converted posterior.
+function _isconstant(x)
+    lo, hi = extrema(x)
+    return hi - lo ≤ max(1e-10, 100eps(float(eltype(x)))) * max(1, abs(hi))
+end
 
 """
     summarystats(post::WavePosterior; quantiles = (0.05, 0.5, 0.95))

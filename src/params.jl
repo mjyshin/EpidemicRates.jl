@@ -82,6 +82,16 @@ struct WaveParams{T <: Real, K, P}
     end
 end
 
+# The same wave with its numbers stored as `T`. Rounding is monotone, so the checks still hold.
+function WaveParams{T}(θ::WaveParams) where {T <: Real}
+    return WaveParams{T}(T(θ.A_peak), T(θ.A_trough), map(T, θ.Δ), θ.κ, T(θ.pre), T(θ.post), T(θ.A_onset),
+        T(θ.A_end), θ.ramp)
+end
+
+# A stored draw in Float64, for computing with: posteriors may store their draws in Float32.
+_f64(θ::WaveParams{Float64}) = θ
+_f64(θ::WaveParams) = WaveParams{Float64}(θ)
+
 function WaveParams(A_peak::Real, A_trough::Real, Δ::NTuple{4, Real}, κ)
     T = float(promote_type(typeof(A_peak), typeof(A_trough), map(typeof, Δ)..., _ktype(κ)))
     return WaveParams{T}(A_peak, A_trough, map(T, Δ), κ)
