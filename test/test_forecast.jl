@@ -68,20 +68,41 @@ end
 end
 
 @testset "the incidence peak" begin
-    # A draw whose growth rate has crossed zero by the last observation peaks at the observed peak.
+    # Without the residual, each draw peaks at its own zero crossing, before the start or after it, on its
+    # curve through the log incidence at the start.
     θs = vec(CURR.wave_params)
-    passed = [inflections(θ).T_zero ≤ 30 for θ in θs]
-    obs = argmax(LOGX30)
     pk = predict(CURR, 0:40; logincidence_std = 0, nextwave = nothing, residual = false).incidence_peak
-    @test all(!isnan, pk.time) && all(pk.time[.!passed] .> 30)
-    @test all(==(T30[obs]), pk.time[passed]) && all(≈(exp(LOGX30[obs])), pk.value[passed])
-    # Ahead of the zero crossing, the peak is the draw's own, at its zero crossing.
-    ahead = .!passed
-    @test all(pk.time[ahead] .≈ getfield.(inflections.(θs[ahead]), :T_zero))
+    tz = [inflections(θ).T_zero for θ in θs]
+    @test pk.time ≈ tz
+    @test log.(pk.value) ≈ LOGX30[end] .+ logincidence.(θs, tz) .- logincidence.(θs, 30)
 
     fixed = fixed_posterior(CURR.model, CURR.wave, WaveParams(θtrue; T_peak = 10, T_zero = 20), (ϵ = 0.004,))
     pk = predict(fixed, 0:10; nextwave = nothing, residual = false).incidence_peak
-    @test all(==(T30[obs]), pk.time)                                           # passed: the observed one
+    @test all(≈(20), pk.time)                                                  # passed: still its own
+    # With the residual, a peak before the start is on the trajectory drawn back to the first observation:
+    # it varies over the draws, as the observed maximum would not.
+    post = PAST3_POSTS[1]
+    late = predict(post, -15; rng = Xoshiro(77))
+    ta = late.tanchor
+    @test all(!isnan, late.incidence_peak.time) && all(<(ta), late.incidence_peak.time)
+    @test std(late.incidence_peak.time) > 0 && std(log.(late.incidence_peak.value)) > 0
+    @test covers(late.incidence_peak.time, PAST3[1].incidence_peak.time)
+end
+
+@testset "the observed peak of a past wave" begin
+    # Where the rates cross zero at the highest point of their integral, as the model's incidence peaks.
+    θ = WaveParams(θtrue; A_peak = 0.048, T_peak = 20, T = 66)                 # PAST3[1]
+    w = PAST3[1]
+    pk = w.incidence_peak
+    @test pk.time ≈ inflections(θ).T_zero atol = 1
+    k = searchsortedlast(w.t, pk.time)
+    x = w.logincidence_mean[k:(k + 1)]                                          # interpolated between these
+    @test minimum(x) ≤ log(pk.value) ≤ maximum(x)
+    @test :incidence_peak in propertynames(w) && :incidence_peak ∉ propertynames(CURR.wave)
+    @test isnan(PastWave(w.growth_rate_mean, w.t; T = w.T).incidence_peak.value)   # no log incidence
+    @test PastWave(w.growth_rate_mean, w.t .+ 100; T = w.T).incidence_peak.time ≈ pk.time + 100
+    rising = PastWave([0.02, 0.01, 0.01], 0:2; T = 3)
+    @test isnan(rising.incidence_peak.time)                                    # no crossing in the wave
 end
 
 @testset "the whole wave without horizons" begin

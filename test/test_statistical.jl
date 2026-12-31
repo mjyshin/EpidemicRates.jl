@@ -89,6 +89,18 @@ end
     @test all(quantile(fc, 0.025).logincidence[within] .≤ truth .≤
               quantile(fc, 0.975).logincidence[within])
     @test covers(fc.incidence_peak.time, 39)
+
+    # Long after the peak, the forecast's peak still carries the uncertainty of the draws, and covers the
+    # truth in time and value. The peak is then on the data, so their noise must be declared: the GP residual
+    # would otherwise interpolate it, and the peak follow the noisy rates' own zero crossing too closely.
+    t, r = synthetic(θsmooth, 70; rng = Xoshiro(22))
+    logx = log(100) .+ logincidence.(θsmooth, t)
+    late = fit(WaveModel(; prior),
+        CurrentWave(r, t; logincidence_mean = logx, logincidence_std = 0.05, growth_rate_std = 0.002);
+        ndraws = 500, rng = Xoshiro(23))
+    pk = predict(late, 0:5; rng = Xoshiro(65)).incidence_peak
+    @test all(!isnan, pk.time) && std(pk.time) > 0
+    @test covers(pk.time, 39) && covers(log.(pk.value), log(100) + logincidence(θsmooth, 39))
 end
 
 @testset "a GP residual: the lengthscale recovered, ϵ sampled" begin

@@ -38,6 +38,12 @@ incidence.
   the growth rate crosses zero upwards, between observations.
 - `i`: the positions of the observations in the series the wave was cut from, by [`segment`](@ref), to
   slice other series aligned with it, e.g. `trend_std[w.i]`.
+
+`w.incidence_peak` is the observed `(time, value)` of the incidence peak, computed when accessed: where the
+growth rate (less its bias) crosses zero downwards at the highest point of its integral over the wave,
+interpolated between observations, and the incidence there, `exp` of `logincidence_mean` interpolated
+(`NaN` without it). Both are `NaN` if the integral is highest at either end of the wave. The peak of a
+current wave is to come: see the `incidence_peak` of its forecast, [`WaveForecast`](@ref).
 """
 struct PastWave <: AbstractWave
     t::Vector{Float64}
@@ -154,11 +160,25 @@ Base.broadcastable(w::AbstractWave) = Ref(w)
 # The time since the start, `trel`, is a copy of the internal `τ`, which the model reads.
 function Base.getproperty(w::AbstractWave, name::Symbol)
     name === :trel && return copy(getfield(w, :τ))
+    name === :incidence_peak && w isa PastWave && return _wave_peak(w)
     return getfield(w, name)
 end
 function Base.propertynames(w::AbstractWave, private::Bool = false)
-    names = (filter(!=(:τ), fieldnames(typeof(w)))..., :trel)
+    names = (filter(!=(:τ), fieldnames(typeof(w)))..., :trel,
+        (w isa PastWave ? (:incidence_peak,) : ())...)
     return private ? (names..., :τ) : names
+end
+
+# The observed incidence peak of a past wave: the downward zero crossing of the rates at the highest point of
+# their integral, as the model's incidence peaks where its rate crosses zero.
+function _wave_peak(w::PastWave)
+    t, r, x = getfield(w, :t), w.growth_rate_mean .- w.growth_rate_bias, w.logincidence_mean
+    k = argmax(_cumtrapz(t, r))
+    1 < k < length(t) || return (time = NaN, value = NaN)
+    j = r[k] > 0 ? k : k - 1                        # the rate crosses zero between t[j] and t[j + 1]
+    u = clamp(r[j] / (r[j] - r[j + 1]), 0, 1)
+    value = isnothing(x) ? NaN : exp(x[j] + u * (x[j + 1] - x[j]))
+    return (time = t[j] + u * (t[j + 1] - t[j]), value)
 end
 
 function Base.show(io::IO, w::PastWave)

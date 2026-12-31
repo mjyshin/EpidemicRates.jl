@@ -12,10 +12,10 @@ Public fields and properties:
 
 - `growth_rate`, `logincidence`, `incidence`: the trajectories, draws × times (`incidence` is computed from
   `logincidence` when accessed);
-- `incidence_peak`: draws of the `time` and `value` of the incidence peak of the wave.
-  A draw peaks at the highest point of its trajectory after the start (at its growth rate's zero crossing,
-  without the residual); otherwise, or if the highest observed log incidence of the wave is higher, the
-  peak is the observed one (`NaN` if the wave has no log incidence);
+- `incidence_peak`: draws of the `time` and `value` of the incidence peak of the wave, each draw's own:
+  the highest point of its trajectory within the wave, drawn back to the first observation if the peak
+  came before the start (at its growth rate's zero crossing, without the residual); `NaN` if the
+  trajectory only falls. A past wave's observed peak is its `incidence_peak`, [`PastWave`](@ref);
 - `posterior`, the [`WavePosterior`](@ref) predicted from; `wave`, its wave with the log incidence the
   prediction started from; `h` and `t`; `trel`, the times since the wave's start, `t .- wave.tstart`, the
   model's time (computed when accessed); `tanchor`, the time where it starts; `nextwaves`, the waves
@@ -231,8 +231,12 @@ function _forecast(post, τ, ta, w = post.wave; t = w.tstart .+ τ, tanchor = w.
     s = isnothing(w.logincidence_mean) ? 0.0 : w.logincidence_std
     μ, σ = _at(x, w, ta), _at(s, w, ta)
     next = _nextwave(nextwave, post)
-    g = residual ? _grid(post.model.residual, post, ta, τ) : nothing
+    # A draw whose peak came before the start `ta` peaks on its trajectory drawn back to the first
+    # observation, where the residual is conditioned on the data.
+    from = any(θ -> inflections(θ).T_zero < ta, vec(post.wave_params)) ? min(ta, first(w.τ)) : ta
+    g = residual ? _grid(post.model.residual, post, from, ta, τ) : nothing
     F = residual ? _residual_paths(rng, post.model.residual, post, g) : nothing
+    ia = residual ? searchsortedfirst(g, ta) : 0                  # where the trajectories are anchored
     # Each draw is computed in Float64 and stored as the posterior's type T.
     T = _floattype(post)
     D = length(post)
@@ -249,11 +253,12 @@ function _forecast(post, τ, ta, w = post.wave; t = w.tstart .+ τ, tanchor = w.
             rate[d, :] = _mean_rate.(Ref(θ), Ref(ν), τ)
             logx[d, :] = offset .+ _mean_logincidence.(Ref(θ), Ref(ν), τ)
             tz = inflections(θ).T_zero
-            peaks[d] = tz > ta ? (w.tstart + tz, offset + logincidence(θ, tz)) : (NaN, -Inf)
+            peaks[d] = (w.tstart + tz, offset + logincidence(θ, tz))
         else
             f = view(F, d, :)
             r = _mean_rate.(Ref(θ), Ref(ν), g) .+ f
-            lx = offset .+ _mean_logincidence.(Ref(θ), Ref(ν), g) .+ _cumtrapz(g, f)
+            C = _cumtrapz(g, f)
+            lx = offset .+ _mean_logincidence.(Ref(θ), Ref(ν), g) .+ (C .- C[ia])
             j = searchsortedfirst.(Ref(g), τ)
             rate[d, :], logx[d, :] = r[j], lx[j]
             tp, lp = _trajectory_peak(θ, g, r, lx)
@@ -270,21 +275,21 @@ function _mean_logincidence(θ, ν, s)
     return logincidence(θ, s) + sum(((a, η),) -> logincidence(η, s - a), ν; init = 0.0)
 end
 
-# The times at which the residual is drawn: the forecast times, and a grid from the start fine enough to
-# integrate it, the step of the observations for white noise and finer for a short lengthscale.
+# The times at which the residual is drawn: the forecast times, the start `ta`, and a grid from `from` fine
+# enough to integrate it, the step of the observations for white noise and finer for a short lengthscale.
 _step(w) = length(w.τ) > 1 ? median(diff(w.τ)) : 1.0
-_grid(::WhiteResidual, post, ta, t) = _gridded(_step(post.wave), ta, t)
-function _grid(::GPResidual, post, ta, t)
-    _gridded(min(_step(post.wave), Float64(quantile(vec(_l(post)), 0.05)) / 4), ta, t)
+_grid(::WhiteResidual, post, from, ta, t) = _gridded(_step(post.wave), from, ta, t)
+function _grid(::GPResidual, post, from, ta, t)
+    _gridded(min(_step(post.wave), Float64(quantile(vec(_l(post)), 0.05)) / 4), from, ta, t)
 end
-function _gridded(δ, ta, t)
+function _gridded(δ, from, ta, t)
     tmax = maximum(t)
-    return sort!(unique!([collect(range(ta, tmax; length = ceil(Int, (tmax - ta) / δ) + 1));
-                          t]))
+    return sort!(unique!([collect(range(from, tmax; length = ceil(Int, (tmax - from) / δ) + 1));
+                          ta; t]))
 end
 
 # The incidence peak of a trajectory: its highest point on the grid within the current wave, unless that
-# is the grid's start (the peak came before the forecast) or the grid ends first, where the wave's own zero
+# is the grid's start (the trajectory only falls) or the grid ends first, where the wave's own zero
 # crossing is the peak if it lies beyond. The wave's end allows for the rounding of its durations: a past
 # wave's grid ends at its `T`, which the durations of a draw stored in Float32 sum to only approximately.
 function _trajectory_peak(θ, g, r, lx)
@@ -313,14 +318,6 @@ function _at(x::AbstractVector, w, ta)
     i = clamp(searchsortedlast(τ, ta), 1, max(1, length(τ) - 1))
     i == length(τ) && return x[i]
     return x[i] + (x[i + 1] - x[i]) * (ta - τ[i]) / (τ[i + 1] - τ[i])
-end
-
-# The highest observed log incidence of the wave (not necessarily a peak), or `nothing` without one.
-function _observed_max(w)
-    x = w.logincidence_mean
-    isnothing(x) && return nothing
-    k = argmax(x)
-    return (time = w.t[k], logincidence = x[k])
 end
 
 # A sampler of the waves after the current one.
@@ -367,16 +364,8 @@ _draw_shape(rng, ::SmoothShape, padded, p) = padded ? Slopes(1.0, rand(rng, p.s_
 _draw_shape(rng, s::ContinuousShape, _, p) = s.shared ? rand(rng, p.κ) : map(k -> rand(rng, p[k]), _KAPPAS)
 
 function _incidence_peak(fc)
-    obs = _observed_max(fc.wave)
-    n = length(fc.draw_peaks)
-    time, value = fill(NaN, n), fill(NaN, n)
-    for (d, (tz, lz)) in enumerate(fc.draw_peaks)
-        if !isnothing(obs) && obs.logincidence ≥ lz
-            time[d], value[d] = obs.time, exp(obs.logincidence)
-        elseif !isnan(tz)
-            time[d], value[d] = tz, exp(lz)
-        end
-    end
+    time = [Float64(tp) for (tp, _) in fc.draw_peaks]
+    value = [isnan(tp) ? NaN : exp(Float64(lp)) for (tp, lp) in fc.draw_peaks]
     return (; time, value)
 end
 
