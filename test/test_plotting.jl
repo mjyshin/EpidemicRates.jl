@@ -87,25 +87,26 @@ end
     end
     @test guided(recipe(past; data = false, intervals = false))
     @test labels(recipe(predict(past, 0); data = false)) == [""]               # an empty series, unlabelled
-    # Nothing drawn to span: no limits rather than (Inf, -Inf).
-    @test EpidemicRates._band_ylims(Matrix{Float64}[], [0.9], 5, nothing) === nothing
-    @test all(s -> !haskey(s.plotattributes, :ylims),
-        recipe(predict(past, 0); samples = 3, data = false))
 end
 
-@testset "samples over bands do not widen the y-axis" begin
+@testset "the y-axis is Plots' own" begin
+    # No limits set, with bands or samples or neither: Plots spans every series, unless given `ylims`.
     fc = predict(CURR, 30; nextwave = nothing)
     ylims(series) = unique(get(s.plotattributes, :ylims, nothing) for s in series)
-    @test ylims(recipe(fc)) == ylims(recipe(fc; intervals = false, samples = 4)) == [nothing]
-    lo, hi = only(ylims(recipe(fc; samples = 10)))
-    X = fc.incidence[:, fc.t .≥ last(fc.wave.t)]
-    @test lo ≤ minimum(quantile(c, 0.05) for c in eachcol(X)) &&
-          hi ≥ maximum(quantile(c, 0.95) for c in eachcol(X))
-    @test hi < maximum(X)                                  # the extreme draws lie outside
-    @test lo ≤ minimum(exp.(fc.wave.logincidence_mean))   # the data inside
-    @test ylims(recipe(fc; samples = 10, ylims = (0, 1))) == [(0, 1)]   # the user's own
-    @test only(ylims(recipe(CURR; samples = 10))) isa Tuple   # the posterior's rates too
-    @test ylims(recipe(CURR)) == [nothing]
+    for series in (recipe(fc), recipe(fc; samples = 10), recipe(fc; intervals = false, samples = 4),
+        recipe(CURR; samples = 10))
+        @test ylims(series) == [nothing]
+    end
+    @test ylims(recipe(fc; samples = 10, ylims = (0, 1))) == [(0, 1)]
+end
+
+@testset "a posterior's samples run on through the last observation" begin
+    # The Estimate's and the Forecast's samples are one draw of the residual, meeting at the last observation.
+    series = filter(s -> get(s.plotattributes, :linewidth, nothing) == 0.5, recipe(CURR; samples = 8))
+    (te, ye), (tf, yf) = series[1].args, series[2].args
+    ends = findall(isnan, te) .- 1                       # each sample's last point, before its NaN
+    starts = [1; findall(isnan, tf)[1:(end - 1)] .+ 1]
+    @test te[ends] == tf[starts] && ye[ends] ≈ yf[starts]
 end
 
 @testset "a user's label names the plot once" begin
@@ -143,12 +144,12 @@ end
 @testset "samples and toggles" begin
     fc = predict(CURR, -7:20; nextwave = nothing)
 
-    # samples draws thin lines behind the bands, spread over the draws, with opacity 1/√samples.
+    # samples draws thin lines behind the bands, spread over the draws, with opacity √(2/samples).
     series = recipe(fc; samples = 16)
     @test labels(series) ==
           ["", "", "Data", "", "", "", "Estimate", "", "", "", "", "Forecast"]
     lines = series[4]
-    @test lines.plotattributes[:linealpha] == 1 / 4 &&
+    @test lines.plotattributes[:linealpha] ≈ √2 / 4 &&
           lines.plotattributes[:linewidth] == 0.5
     x, y = lines.args
     @test count(isnan, x) == 16 && length(x) == 16 * (8 + 1)
@@ -166,8 +167,7 @@ end
           1
     @test alone[5].plotattributes[:linestyle] == :dot &&
           !haskey(alone[4].plotattributes, :linestyle)
-    @test alone[2].plotattributes[:linealpha] == 1 / 2 &&
-          alone[4].plotattributes[:linealpha] ≈ 1 / 3   # Forecast's lighter
+    @test alone[2].plotattributes[:linealpha] ≈ alone[4].plotattributes[:linealpha] ≈ √2 / 2   # alike
     @test labels(recipe(fc; intervals = false)) == ["Data"]
     one = recipe(fc; intervals = 0.9)
     @test labels(one) == ["", "Data", "", "Estimate", "", "", "Forecast"] &&
@@ -240,7 +240,7 @@ end
     lines = recipe(fc; seriesalpha = 1.5, fillalpha = 1)   # a specific opacity replaces `alpha`
     @test alphas(lines, :fillalpha) == alphas(base, :fillalpha) && lines[9].plotattributes[:linealpha] ≈ 1
     @test recipe(fc; seriesalpha = 0.5, markeralpha = 1)[3].plotattributes[:markeralpha] == 1
-    @test recipe(fc; samples = 4, linealpha = 0.5)[4].plotattributes[:linealpha] ≈ 0.5 / 2
+    @test recipe(fc; samples = 4, linealpha = 0.5)[4].plotattributes[:linealpha] ≈ 0.5 * √2 / 2
     @test recipe(fc; markeralpha = 0.5)[3].plotattributes[:markeralpha] == 0.5
     wave = recipe(CURR.wave, :incidence; seriesalpha = 0.5)
     @test wave[1].plotattributes[:fillalpha] ≈ 1 / 12 && wave[end].plotattributes[:markeralpha] == 0.5
@@ -313,6 +313,31 @@ end
     @test all(s -> eltype(s.args[1]) == DateTime, recipe(hours, fc))
     numbers = 100 .+ fc.t                                              # or any numbers
     @test recipe(numbers, fc)[end - 1].args[1] == numbers[findlast(≤(last(fc.wave.t)), fc.t):end]   # its median
+end
+
+@testset "trel: the time since the start" begin
+    # On a wave shifted 100 days, trel = true draws every series 100 days earlier, at the model's times.
+    cw = CURR.wave
+    shifted = CurrentWave(cw.growth_rate_mean, cw.t .+ 100; tstart = 100,
+        logincidence_mean = cw.logincidence_mean, logincidence_std = cw.logincidence_std)
+    post = with_wave(CURR, shifted)
+    xs(series) = [s.args[1] for s in series]
+    abs_, rel = recipe(post), recipe(post; trel = true)
+    @test length(abs_) == length(rel) && all(xs(abs_) .≈ [x .+ 100 for x in xs(rel)])
+    @test xs(rel) ≈ xs(recipe(CURR))                                       # as the unshifted wave's
+    @test rel[end].plotattributes[:xguide] == "Time since the start" &&
+          abs_[end].plotattributes[:xguide] == "Time"
+    fc = predict(post, -7:20; nextwave = nothing)
+    for q in (:incidence, :growth_rate)
+        a, r = recipe(fc, q), recipe(fc, q; trel = true)
+        @test labels(a) == labels(r) && all(xs(a) .≈ [x .+ 100 for x in xs(r)])
+        @test first(xs(r)) == shifted.trel                                  # the data
+    end
+    w = PastWave(PAST3[1].growth_rate_mean, PAST3[1].t .+ 100; T = PAST3[1].T, tstart = 100)
+    @test only(recipe(w; trel = true)).args[1] == PAST3[1].t &&
+          only(recipe(w)).args[1] == w.t
+    @test_throws ArgumentError recipe(w.t, w; trel = true)                  # the user's times
+    @test_throws ArgumentError recipe(fc.t, fc; trel = true)
 end
 
 @testset "Float32 storage" begin
